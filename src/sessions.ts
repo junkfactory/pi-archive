@@ -316,6 +316,20 @@ export function familyMembers(
 	return members;
 }
 
+/**
+ * Sessions with no parent inside the given list: true roots, plus any child
+ * whose parent is absent or whose parent link closes a cycle. Insertion order.
+ */
+export function rootSessions(sessions: SessionInfo[]): SessionInfo[] {
+	const index = buildIndex(sessions);
+	const parents = parentMap(index);
+	const roots: SessionInfo[] = [];
+	for (const [key, session] of index.byPath) {
+		if (safeParent(key, parents) === undefined) roots.push(session);
+	}
+	return roots;
+}
+
 /** Copy of the built-in selector's relative-age formatting. */
 export function formatAge(d: Date): string {
 	const diffMs = Date.now() - d.getTime();

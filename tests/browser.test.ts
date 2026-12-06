@@ -1,5 +1,7 @@
 import type { SessionInfo, Theme } from "@earendil-works/pi-coding-agent";
 import {
+	type KeybindingDefinitions,
+	type KeybindingsConfig,
 	KeybindingsManager,
 	setKeybindings,
 	type TUI,
@@ -9,6 +11,8 @@ import {
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import {
+	resetSearchMode,
+	SEARCH_MODE_ACTION,
 	SessionBrowser,
 	type SessionBrowserDeps,
 	type SessionBrowserOptions,
@@ -74,13 +78,21 @@ const FIXTURES: Record<Scope, SessionInfo[]> = {
 	archived: [ARCHIVED_PARENT, ARCHIVED_CHILD],
 };
 
-const KEYBINDINGS = new KeybindingsManager({
+const KEYBINDING_DEFINITIONS: KeybindingDefinitions = {
 	...TUI_KEYBINDINGS,
 	"app.session.delete": {
 		defaultKeys: "ctrl+d",
 		description: "Delete session",
 	},
-}) as unknown as SessionBrowserOptions["keybindings"];
+	[SEARCH_MODE_ACTION]: {
+		defaultKeys: "ctrl+r",
+		description: "Toggle search scope (roots/all)",
+	},
+};
+
+const KEYBINDINGS = new KeybindingsManager(
+	KEYBINDING_DEFINITIONS,
+) as unknown as SessionBrowserOptions["keybindings"];
 
 // `Input` reads the global keybindings, so the harness must install its own.
 setKeybindings(KEYBINDINGS);
@@ -103,8 +115,14 @@ function makeHarness(
 		activePath?: string;
 		equalScopes?: boolean;
 		initialScope?: Scope;
-	} & { deps?: Partial<SessionBrowserDeps> } = {},
+		initialRootsOnly?: boolean;
+	} & {
+		deps?: Partial<SessionBrowserDeps>;
+		/** User overrides from `keybindings.json`, applied to KEYBINDING_DEFINITIONS. */
+		userBindings?: KeybindingsConfig;
+	} = {},
 ): Harness {
+	resetSearchMode();
 	const colors: Array<[string, string]> = [];
 	const theme = {
 		fg: (color: string, text: string) => {
@@ -146,11 +164,15 @@ function makeHarness(
 	const onSelect = vi.fn();
 	const onClose = vi.fn();
 	const requestRender = vi.fn();
+	const keybindings = (overrides.userBindings
+		? new KeybindingsManager(KEYBINDING_DEFINITIONS, overrides.userBindings)
+		: KEYBINDINGS) as unknown as SessionBrowserOptions["keybindings"];
 	const browser = new SessionBrowser({
 		activePath: overrides.activePath,
 		initialScope: overrides.initialScope ?? "current",
+		initialRootsOnly: overrides.initialRootsOnly ?? true,
 		theme,
-		keybindings: KEYBINDINGS,
+		keybindings,
 		tui: { requestRender } as unknown as TUI,
 		deps,
 		onSelect,
@@ -718,8 +740,9 @@ describe("SessionBrowser search", () => {
 		expect(filtered.join("\n")).not.toContain("Other session");
 		expect(filtered.join("\n")).not.toContain("└─");
 
-		// A query matching a parent and its fork renders both flat.
+		// A query matching a parent and its fork renders both flat in All mode.
 		harness.browser.handleInput("\x1b");
+		harness.browser.handleInput("\x12");
 		harness.browser.handleInput("project");
 		const flat = harness.browser.render(80);
 		expect(flat.join("\n")).toContain("Fork child");
@@ -904,5 +927,123 @@ describe("SessionBrowser search", () => {
 		await settle();
 		expect(harness.archive).not.toHaveBeenCalled();
 		expect(harness.browser.render(80)[2]).toBe(archived);
+	});
+});
+
+describe("SessionBrowser roots-only search", () => {
+	it("hides fork children by default but keeps matching roots", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("fork child");
+		expect(text(harness)).not.toContain("Fork child");
+		expect(text(harness)).toContain("No matches");
+
+		harness.browser.handleInput("\x1b");
+		harness.browser.handleInput("zebra");
+		expect(text(harness)).toContain("Active session");
+	});
+
+	it("ctrl+r shows fork children and flips the hint and status", async () => {
+		const harness = makeHarness();
+		await settle();
+		expect(harness.browser.render(160)[2]).toContain("ctrl+r search:roots");
+
+		harness.browser.handleInput("fork child");
+		harness.browser.handleInput("\x12");
+
+		const lines = harness.browser.render(80);
+		expect(lines.join("\n")).toContain("Fork child");
+		expect(lines[2]).toContain("Search: all sessions");
+
+		// The hint line returns once a scope cycle clears the status.
+		harness.browser.handleInput("\t");
+		await settle();
+		expect(harness.browser.render(160)[2]).toContain("ctrl+r search:all");
+	});
+
+	it("a second ctrl+r returns to roots-only and hides fork children", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("fork child");
+		harness.browser.handleInput("\x12");
+		harness.browser.handleInput("\x12");
+
+		const lines = harness.browser.render(80);
+		expect(lines[2]).toContain("Search: root sessions only");
+		expect(lines.join("\n")).not.toContain("Fork child");
+
+		// The hint line returns once a scope cycle clears the status.
+		harness.browser.handleInput("\t");
+		await settle();
+		expect(harness.browser.render(160)[2]).toContain("ctrl+r search:roots");
+	});
+
+	it("resets the selection to the first row on toggle", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("\x1b[B");
+		expect(harness.browser.render(80)[5]?.startsWith("› ")).toBe(true);
+
+		harness.browser.handleInput("\x12");
+		expect(harness.browser.render(80)[4]?.startsWith("› ")).toBe(true);
+	});
+
+	it("keeps the fork-child tree prefix with an empty query in either mode", async () => {
+		const harness = makeHarness();
+		await settle();
+		expect(harness.browser.render(80)[5]).toContain("└─ ");
+
+		harness.browser.handleInput("\x12");
+		expect(harness.browser.render(80)[5]).toContain("└─ ");
+	});
+
+	it("honors a remapped search key from keybindings.json", async () => {
+		const harness = makeHarness({
+			userBindings: { [SEARCH_MODE_ACTION]: "ctrl+t" },
+		});
+		await settle();
+		harness.browser.handleInput("fork child");
+
+		// The old default no longer toggles.
+		harness.browser.handleInput("\x12");
+		expect(harness.browser.render(80)[2]).not.toContain("Search: all");
+
+		harness.browser.handleInput("\x14");
+		const lines = harness.browser.render(80);
+		expect(lines.join("\n")).toContain("Fork child");
+		expect(lines[2]).toContain("Search: all sessions");
+
+		// The hint line returns once a scope cycle clears the status.
+		harness.browser.handleInput("\t");
+		await settle();
+		expect(harness.browser.render(160)[2]).toContain("ctrl+t search:all");
+	});
+
+	it("drops the hint segment when the action has no key", async () => {
+		const harness = makeHarness({
+			userBindings: { [SEARCH_MODE_ACTION]: [] },
+		});
+		await settle();
+		const hint = harness.browser.render(160)[2];
+		expect(hint).not.toContain("search:");
+		expect(hint).not.toContain("ctrl+r");
+
+		harness.browser.handleInput("\x12");
+		expect(harness.browser.render(80)[2]).not.toContain("Search:");
+	});
+
+	it("refreshes the row set when the mode toggles under the same query", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("project");
+		const roots = harness.browser.render(80).slice(4).join("\n");
+		expect(roots).toContain("Active session");
+		expect(roots).toContain("Other session");
+		expect(roots).not.toContain("Fork child");
+
+		harness.browser.handleInput("\x12");
+		const all = harness.browser.render(80).slice(4).join("\n");
+		expect(all).toContain("Fork child");
+		expect(all).toContain("Other session");
 	});
 });

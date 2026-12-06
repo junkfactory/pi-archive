@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0]
+
+- Picker search matches root sessions only by default; `ctrl+r` toggles to all sessions. Startup
+  default is set by `sessionSearchRootsOnly` in `~/.pi/agent/settings.json` (default `true`).
+- The search-scope toggle is a named keybinding (`pi.archive.searchModeKey`), remappable in
+  `~/.pi/agent/keybindings.json`.
+
 ## [0.2.0]
 
 - Aligned dev dependencies with pi 1.5.0.

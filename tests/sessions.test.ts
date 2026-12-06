@@ -1,7 +1,10 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionInfo } from "@earendil-works/pi-coding-agent";
+import {
+	type SessionInfo,
+	SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	buildRows,
@@ -9,6 +12,7 @@ import {
 	formatAge,
 	loadScope,
 	type Row,
+	rootSessions,
 	shortenPath,
 } from "../src/sessions.js";
 
@@ -368,6 +372,53 @@ describe("familyMembers", () => {
 			session(b, { parentSessionPath: a }),
 		];
 		expect(familyMembers(cycle, a).map((s) => s.id)).toEqual(["a"]);
+	});
+});
+
+describe("rootSessions", () => {
+	it("returns every session when none has a parent", async () => {
+		const paths = [
+			await addSession(projectA, "a.jsonl"),
+			await addSession(projectA, "b.jsonl"),
+		];
+		const roots = rootSessions(await SessionManager.listAll(projectA));
+		expect(roots.map((s) => s.path).sort()).toEqual([...paths].sort());
+	});
+
+	it("drops a fork child whose parent is in the list", async () => {
+		const parent = await addSession(projectA, "parent.jsonl");
+		await addSession(projectA, "child.jsonl", { parentSession: parent });
+		const roots = rootSessions(await SessionManager.listAll(projectA));
+		expect(roots.map((s) => s.path)).toEqual([parent]);
+	});
+
+	it("keeps only the root of a three-generation family", async () => {
+		const root = await addSession(projectA, "root.jsonl");
+		const child = await addSession(projectA, "child.jsonl", {
+			parentSession: root,
+		});
+		await addSession(projectA, "grandchild.jsonl", { parentSession: child });
+		const roots = rootSessions(await SessionManager.listAll(projectA));
+		expect(roots.map((s) => s.path)).toEqual([root]);
+	});
+
+	it("counts a child whose parent is outside the list as a root", async () => {
+		const outside = join(projectB, "elsewhere.jsonl");
+		const child = await addSession(projectA, "child.jsonl", {
+			parentSession: outside,
+		});
+		const roots = rootSessions(await SessionManager.listAll(projectA));
+		expect(roots.map((s) => s.path)).toEqual([child]);
+	});
+
+	it("terminates on a parent cycle and returns both members", () => {
+		const a = join(projectA, "archive", "a.jsonl");
+		const b = join(projectA, "archive", "b.jsonl");
+		const cycle = [
+			session(a, { parentSessionPath: b }),
+			session(b, { parentSessionPath: a }),
+		];
+		expect(rootSessions(cycle).map((s) => s.path)).toEqual([a, b]);
 	});
 });
 

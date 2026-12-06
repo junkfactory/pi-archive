@@ -22,7 +22,7 @@ pi --extension /path/to/pi-archive/extensions/index.ts
 
 ## Settings
 
-Both keys are top-level entries in `~/.pi/agent/settings.json`:
+All three keys are top-level entries in `~/.pi/agent/settings.json`:
 
 | Key                        | Default | Meaning                                                                |
 |----------------------------|---------|------------------------------------------------------------------------|
@@ -34,6 +34,9 @@ Both keys are top-level entries in `~/.pi/agent/settings.json`:
   silently falling back to the default.
 - Only `~/.pi/agent/settings.json` is read — never a repo-local `.pi/settings.json`, so a project
   cannot change retention for the whole machine.
+- `sessionSearchRootsOnly: false` makes picker queries match all sessions (parents and fork
+  children). The default `true` matches root sessions only. An invalid value warns and falls back
+  to `true`.
 
 ## Layout
 
@@ -77,11 +80,22 @@ count, e.g. `archived 3 from 2 families, purged 0`.
 | `ctrl+a`        | Archive the selected family (Current/All only)                                              |
 | `ctrl+u`        | Restore the selected family (Archived only)                                                 |
 | `ctrl+d`        | Delete (press `ctrl+d` again to confirm)                                                    |
+| `ctrl+r`        | Search scope: roots only (`ctrl+r` toggles to all sessions)                                 |
 | `Esc`           | Clear the query, or close the picker when it is empty                                       |
 
 Typing while the picker is open starts a search. A query matches each session's id, name, first
 message, user/assistant message text, and cwd; tool output and thinking blocks are not searched.
 While a query is active, results are shown flat (no fork tree) and ordered by relevance.
+By default a query matches root sessions only; fork children are hidden from results. `ctrl+r`
+toggles between roots only (`search:roots`) and all sessions (`search:all`), and the mode is
+remembered while pi runs.
+The search-scope toggle is a named keybinding, `pi.archive.searchModeKey` (default `ctrl+r`). To
+remap it, add the id to `~/.pi/agent/keybindings.json`:
+
+```json
+{ "pi.archive.searchModeKey": "alt+s" }
+```
+
 Inside the search box `ctrl+a` and `ctrl+u` mean archive and restore — they do **not** move to line
 start or delete the line.
 

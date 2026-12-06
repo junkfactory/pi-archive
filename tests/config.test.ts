@@ -112,6 +112,7 @@ describe("resolveConfig", () => {
 			expect(resolveConfig(raw)).toEqual({
 				archiveDays: DEFAULTS.archiveDays,
 				purgeDays: DEFAULTS.purgeDays,
+				searchRootsOnly: true,
 				disabled: { archive: false, purge: false },
 				warnings: [],
 			});
@@ -153,12 +154,35 @@ describe("resolveConfig", () => {
 		expect(config.disabled).toEqual({ archive: true, purge: true });
 	});
 
+	it.each([
+		{ name: "absent", raw: {}, expected: true },
+		{ name: "null", raw: { sessionSearchRootsOnly: null }, expected: true },
+		{ name: "true", raw: { sessionSearchRootsOnly: true }, expected: true },
+		{ name: "false", raw: { sessionSearchRootsOnly: false }, expected: false },
+	])("sessionSearchRootsOnly: $name", ({ raw, expected }) => {
+		const config = resolveConfig(raw);
+		expect(config.searchRootsOnly).toBe(expected);
+		expect(config.warnings).toEqual([]);
+	});
+
+	it.each(["false", 1, {}])(
+		"sessionSearchRootsOnly: invalid %j warns and stays true",
+		(value) => {
+			const config = resolveConfig({ sessionSearchRootsOnly: value });
+			expect(config.searchRootsOnly).toBe(true);
+			expect(config.warnings).toEqual([
+				`pi-archive: ignoring invalid sessionSearchRootsOnly=${JSON.stringify(value)} (expected a boolean); root-session search stays the default`,
+			]);
+		},
+	);
+
 	it("accepts both keys together", () => {
 		expect(
 			resolveConfig({ sessionArchiveDays: 3, sessionArchivePurgeDays: 10 }),
 		).toEqual({
 			archiveDays: 3,
 			purgeDays: 10,
+			searchRootsOnly: true,
 			disabled: { archive: false, purge: false },
 			warnings: [],
 		});
@@ -202,6 +226,7 @@ describe("readSettingsConfig", () => {
 		expect(config).toEqual({
 			archiveDays: DEFAULTS.archiveDays,
 			purgeDays: DEFAULTS.purgeDays,
+			searchRootsOnly: true,
 			disabled: { archive: false, purge: false },
 			warnings: [],
 		});
@@ -211,6 +236,7 @@ describe("readSettingsConfig", () => {
 		const config = readSettingsConfig({ readFile: () => "{not json" });
 		expect(config.archiveDays).toBe(DEFAULTS.archiveDays);
 		expect(config.purgeDays).toBe(DEFAULTS.purgeDays);
+		expect(config.searchRootsOnly).toBe(true);
 		expect(config.warnings).toEqual([]);
 	});
 

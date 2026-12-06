@@ -13,7 +13,14 @@ import type {
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
-import { SessionBrowser } from "./browser.js";
+import {
+	type Keybinding,
+	type KeybindingDefinition,
+	type KeybindingDefinitions,
+	KeybindingsManager,
+	TUI_KEYBINDINGS,
+} from "@earendil-works/pi-tui";
+import { SEARCH_MODE_ACTION, SessionBrowser } from "./browser.js";
 import { readSettingsConfig } from "./config.js";
 import { readLive, registerLive, unregisterLive } from "./liveness.js";
 import { makeActions, selectSession } from "./session-actions.js";
@@ -70,6 +77,38 @@ function formatReport(report: SweepReport): string {
 
 /** Terminal picker outcomes; `done()` resolves the `ui.custom` promise once. */
 type BrowserResult = { kind: "select"; path: string } | { kind: "close" };
+
+const SEARCH_MODE_DEFAULTS: KeybindingDefinition = {
+	defaultKeys: "ctrl+r",
+	description: "Toggle search scope (roots/all)",
+};
+
+/**
+ * The host manager carries the user's `keybindings.json` overrides but knows
+ * nothing about this extension's action, and user entries for undefined ids
+ * are ignored — so derive a manager that adds the definition while keeping
+ * every host definition and user override. Built per picker open, so host
+ * binding reloads are picked up on the next open.
+ */
+function deriveKeybindings(host: KeybindingsManager): KeybindingsManager {
+	if (
+		typeof host.getResolvedBindings !== "function" ||
+		typeof host.getUserBindings !== "function"
+	) {
+		// Minimal host (tests, embedding): fall back to TUI defaults + ours.
+		return new KeybindingsManager({
+			...TUI_KEYBINDINGS,
+			[SEARCH_MODE_ACTION]: SEARCH_MODE_DEFAULTS,
+		});
+	}
+	const definitions: KeybindingDefinitions = {};
+	for (const id of Object.keys(host.getResolvedBindings())) {
+		const definition = host.getDefinition(id as Keybinding);
+		if (definition) definitions[id] = definition;
+	}
+	definitions[SEARCH_MODE_ACTION] = SEARCH_MODE_DEFAULTS;
+	return new KeybindingsManager(definitions, host.getUserBindings());
+}
 
 let sweepErrorReported = false;
 
@@ -136,14 +175,16 @@ async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 	// Preload so the first frame is not empty. `actions.load` caches per scope,
 	// so the component's own initial load resolves without another disk pass.
 	await actions.load("current").catch(() => {});
+	const config = readSettingsConfig();
 
 	const result = await ctx.ui.custom<BrowserResult>(
 		(tui, theme, keybindings, done) =>
 			new SessionBrowser({
 				activePath: activeSessionFile,
 				initialScope: "current",
+				initialRootsOnly: config.searchRootsOnly,
 				theme,
-				keybindings,
+				keybindings: deriveKeybindings(keybindings),
 				tui,
 				deps: {
 					loadScope: actions.load,

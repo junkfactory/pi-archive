@@ -6,12 +6,17 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 export interface ArchiveConfig {
 	archiveDays: number;
 	purgeDays: number;
+	searchRootsOnly: boolean;
 	disabled: { archive: boolean; purge: boolean };
 	warnings: string[];
 }
 
 /** Fallbacks used only when a key is absent (or `null`). */
-export const DEFAULTS = { archiveDays: 7, purgeDays: 90 };
+export const DEFAULTS = {
+	archiveDays: 7,
+	purgeDays: 90,
+	searchRootsOnly: true,
+};
 
 export interface ConfigDeps {
 	/** Reads a UTF-8 text file. Injected in tests so no real settings file is touched. */
@@ -96,9 +101,21 @@ export function resolveConfig(raw: unknown): ArchiveConfig {
 	if (archive.warning) warnings.push(archive.warning);
 	if (purge.warning) warnings.push(purge.warning);
 
+	let searchRootsOnly = DEFAULTS.searchRootsOnly;
+	const rootsOnly = settings.sessionSearchRootsOnly;
+	if (typeof rootsOnly === "boolean") {
+		searchRootsOnly = rootsOnly;
+	} else if (rootsOnly !== undefined && rootsOnly !== null) {
+		warnings.push(
+			`pi-archive: ignoring invalid sessionSearchRootsOnly=${describeValue(rootsOnly)} (expected a boolean); root-session search stays the default`,
+		);
+		searchRootsOnly = true;
+	}
+
 	return {
 		archiveDays: archive.days,
 		purgeDays: purge.days,
+		searchRootsOnly,
 		disabled: { archive: archive.disabled, purge: purge.disabled },
 		warnings,
 	};

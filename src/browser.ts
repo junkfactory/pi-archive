@@ -9,29 +9,45 @@
  */
 
 import { resolve } from "node:path";
-import type {
-	KeybindingsManager,
-	SessionInfo,
-	Theme,
-} from "@earendil-works/pi-coding-agent";
+import type { SessionInfo, Theme } from "@earendil-works/pi-coding-agent";
 import {
 	type Component,
 	type Focusable,
 	fuzzyFilter,
 	Input,
+	type KeybindingsManager,
 	matchesKey,
 	type TUI,
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
+
+/** Widget-owned action id; remappable via `~/.pi/agent/keybindings.json`. */
+export const SEARCH_MODE_ACTION = "pi.archive.searchModeKey";
+
+declare module "@earendil-works/pi-tui" {
+	interface Keybindings {
+		"pi.archive.searchModeKey": true;
+	}
+}
+
 import {
 	buildRows,
 	familyMembers,
 	formatAge,
 	type Row,
+	rootSessions,
 	type Scope,
 	shortenPath,
 } from "./sessions.js";
+
+/** Search mode last chosen with ctrl+r; `undefined` until first toggle or open. */
+let rememberedRootsOnly: boolean | undefined;
+
+/** Test hook: clears the remembered search-mode state. */
+export function resetSearchMode(): void {
+	rememberedRootsOnly = undefined;
+}
 
 export interface ArchiveResult {
 	ok: boolean;
@@ -63,6 +79,7 @@ export interface SessionBrowserDeps {
 export interface SessionBrowserOptions {
 	activePath?: string;
 	initialScope: Scope;
+	initialRootsOnly: boolean;
 	theme: Theme;
 	keybindings: KeybindingsManager;
 	tui: TUI;
@@ -80,16 +97,20 @@ const LABELS: Record<Scope, string> = {
 const MAX_VISIBLE = 10;
 const PAGE_SIZE = 5;
 
-function hint(scope: Scope): string {
-	return [
+function hint(scope: Scope, rootsOnly: boolean, searchKey: string): string {
+	const segments = [
 		"type to search",
 		"Tab scope",
 		"↑↓ move",
 		"Enter open",
 		scope === "archived" ? "ctrl+u restore" : "ctrl+a archive",
 		"ctrl+d delete",
-		"Esc clear/close",
-	].join(" · ");
+	];
+	if (searchKey) {
+		segments.push(`${searchKey} search:${rootsOnly ? "roots" : "all"}`);
+	}
+	segments.push("Esc clear/close");
+	return segments.join(" · ");
 }
 
 function errorMessage(error: unknown): string {
@@ -115,8 +136,15 @@ export class SessionBrowser implements Component, Focusable {
 	private query = "";
 	private dataVersion = 0;
 	private filtered:
-		| { scope: Scope; query: string; version: number; rows: Row[] }
+		| {
+				scope: Scope;
+				query: string;
+				version: number;
+				rootsOnly: boolean;
+				rows: Row[];
+		  }
 		| undefined;
+	private rootsOnly: boolean;
 
 	get focused(): boolean {
 		return this.searchInput.focused;
@@ -152,6 +180,7 @@ export class SessionBrowser implements Component, Focusable {
 	constructor(options: SessionBrowserOptions) {
 		this.activePath = options.activePath;
 		this.scope = options.initialScope;
+		this.rootsOnly = rememberedRootsOnly ?? options.initialRootsOnly;
 		this.theme = options.theme;
 		this.searchInput = new Input({
 			placeholder: "Search name, message, path…",
@@ -240,6 +269,10 @@ export class SessionBrowser implements Component, Focusable {
 			this.startDelete();
 			return;
 		}
+		if (keybindings.matches(data, SEARCH_MODE_ACTION)) {
+			this.toggleSearchMode();
+			return;
+		}
 		if (matchesKey(data, "ctrl+a")) {
 			void this.archiveSelected();
 			return;
@@ -266,18 +299,36 @@ export class SessionBrowser implements Component, Focusable {
 		if (
 			cached?.scope === scope &&
 			cached.query === query &&
-			cached.version === this.dataVersion
+			cached.version === this.dataVersion &&
+			cached.rootsOnly === this.rootsOnly
 		) {
 			return cached.rows;
 		}
-		const rows = fuzzyFilter(sessions, query, searchText).map((session) => ({
+		const haystack = this.rootsOnly ? rootSessions(sessions) : sessions;
+		const rows = fuzzyFilter(haystack, query, searchText).map((session) => ({
 			session,
 			depth: 0,
 			isLast: true,
 			ancestorContinues: [],
 		}));
-		this.filtered = { scope, query, version: this.dataVersion, rows };
+		this.filtered = {
+			scope,
+			query,
+			version: this.dataVersion,
+			rootsOnly: this.rootsOnly,
+			rows,
+		};
 		return rows;
+	}
+
+	private toggleSearchMode(): void {
+		this.rootsOnly = !this.rootsOnly;
+		rememberedRootsOnly = this.rootsOnly;
+		this.selectedIndex = 0;
+		this.setStatus(
+			this.rootsOnly ? "Search: root sessions only" : "Search: all sessions",
+			false,
+		);
 	}
 
 	private clearQuery(): void {
@@ -600,9 +651,14 @@ export class SessionBrowser implements Component, Focusable {
 				truncateToWidth(this.status, width, "…"),
 			);
 		}
+		const searchKeys = this.keybindings.getKeys(SEARCH_MODE_ACTION);
 		return this.theme.fg(
 			"muted",
-			truncateToWidth(hint(this.scope), width, "…"),
+			truncateToWidth(
+				hint(this.scope, this.rootsOnly, searchKeys.join(" / ")),
+				width,
+				"…",
+			),
 		);
 	}
 
