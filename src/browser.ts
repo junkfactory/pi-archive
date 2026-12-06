@@ -119,7 +119,7 @@ function errorMessage(error: unknown): string {
 
 /** Same glyph set as the built-in picker's threaded mode. */
 function treePrefix(row: Row): string {
-	if (row.depth === 0) return "";
+	if (row.depth === 0) return row.forkChild === true ? "↪ " : "";
 	const parts = row.ancestorContinues.map((continues) =>
 		continues ? "│  " : "   ",
 	);
@@ -305,11 +305,13 @@ export class SessionBrowser implements Component, Focusable {
 			return cached.rows;
 		}
 		const haystack = this.rootsOnly ? rootSessions(sessions) : sessions;
+		const roots = new Set(rootSessions(sessions));
 		const rows = fuzzyFilter(haystack, query, searchText).map((session) => ({
 			session,
 			depth: 0,
 			isLast: true,
 			ancestorContinues: [],
+			forkChild: !roots.has(session),
 		}));
 		this.filtered = {
 			scope,

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.0]
+
+- Flat search results mark fork children with a `↪` prefix; root rows stay plain.
+
 ## [0.3.0]
 
 - Picker search matches root sessions only by default; `ctrl+r` toggles to all sessions. Startup

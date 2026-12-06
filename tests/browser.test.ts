@@ -749,6 +749,29 @@ describe("SessionBrowser search", () => {
 		expect(flat.join("\n")).not.toContain("└─");
 	});
 
+	it("marks fork-child rows with ↪ in search:all only", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("\x12");
+		harness.browser.handleInput("project");
+
+		const lines = harness.browser.render(160);
+		expect(lines.find((line) => line.includes("Fork child"))).toContain("↪ ");
+		expect(lines.find((line) => line.includes("Active session"))).not.toContain(
+			"↪",
+		);
+	});
+
+	it("shows no ↪ marker in search:roots", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("project");
+
+		const lines = harness.browser.render(160);
+		expect(lines.find((line) => line.includes("Active session"))).toBeDefined();
+		expect(lines.join("\n")).not.toContain("↪");
+	});
+
 	it("types letters instead of archiving or restoring", async () => {
 		const harness = makeHarness();
 		await settle();

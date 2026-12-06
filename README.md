@@ -86,6 +86,7 @@ count, e.g. `archived 3 from 2 families, purged 0`.
 Typing while the picker is open starts a search. A query matches each session's id, name, first
 message, user/assistant message text, and cwd; tool output and thinking blocks are not searched.
 While a query is active, results are shown flat (no fork tree) and ordered by relevance.
+In `search:all`, fork children in those results carry a `↪` prefix; root rows are plain.
 By default a query matches root sessions only; fork children are hidden from results. `ctrl+r`
 toggles between roots only (`search:roots`) and all sessions (`search:all`), and the mode is
 remembered while pi runs.

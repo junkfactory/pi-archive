@@ -23,6 +23,8 @@ export interface Row {
 	depth: number;
 	isLast: boolean;
 	ancestorContinues: boolean[];
+	/** Set only on flat-search rows: true when the session is a fork child, not a root. */
+	forkChild?: boolean;
 }
 
 function tryRealpath(path: string): string | undefined {
