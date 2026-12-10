@@ -2,7 +2,7 @@
 	"name": "pi-archive",
 	"private": true,
 	"type": "module",
-	"version": "0.4.1",
+	"version": "0.5.0",
 	"description": "Pi extension that auto-archives stale sessions and browses archived sessions in a /pi-archive picker",
 	"keywords": [
 		"pi-package"
