@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.5.0]
+
+- Deleting a session now confirms with `Enter` and cancels with `Esc` or `ctrl+c`, matching pi's
+  built-in picker: the prompt shows the bound keys and how many sessions the subtree holds. A second
+  `ctrl+d` no longer confirms.
 - `/pi-archive` opens the picker immediately, including while a run is streaming; picking another
   session aborts and persists the active turn, like the built-in `/resume`.
 - `/pi-archive name` asks a model for a short session name and applies it like `/name`; the notice

@@ -115,7 +115,7 @@ diff -r --brief ~/.pi/agent/sessions /tmp/pa-agent/sessions | head -40
 - [ ] In `All`, each filtered row still shows its shortened cwd before the message count and age.
 - [ ] `Enter` on an archived session restores it (mtime now) and resumes it; `/new` afterwards
       creates the next session next to it, not inside `archive/`.
-- [ ] `ctrl+d` asks for confirmation; `Esc` cancels; a second `ctrl+d` deletes.
+- [ ] `ctrl+d` asks for confirmation and shows the count; `Esc` cancels; `Enter` deletes.
 - [ ] `ctrl+d` on a parent deletes the parent **and** its forks in one go; the prompt names the
       count (`Delete 2 sessions …`) and every row leaves the picker.
 - [ ] `ctrl+d` on a fork deletes only that fork; the parent and siblings stay.

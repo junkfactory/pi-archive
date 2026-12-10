@@ -648,15 +648,16 @@ describe("SessionBrowser unarchive", () => {
 });
 
 describe("SessionBrowser delete", () => {
-	it("requires a second ctrl+d before calling remove", async () => {
+	it("requires enter to confirm before calling remove", async () => {
 		const harness = makeHarness();
 		await settle();
 		harness.browser.handleInput("\x04");
 		expect(harness.remove).not.toHaveBeenCalled();
 		await settle();
 		expect(harness.browser.render(80)[2]).toContain("Delete 2 sessions");
+		expect(harness.browser.render(80)[2]).toContain("enter confirm");
 
-		harness.browser.handleInput("\x04");
+		harness.browser.handleInput("\r");
 		await settle();
 		expect(harness.remove).toHaveBeenCalledWith(ACTIVE.path);
 		const rendered = text(harness);
@@ -664,13 +665,48 @@ describe("SessionBrowser delete", () => {
 		expect(rendered).toContain("Deleted");
 	});
 
-	it("ignores the confirming ctrl+d until the subtree count is known", async () => {
+	it("shows the bound confirm and cancel keys in the prompt", async () => {
+		const harness = makeHarness({ userBindings: { "tui.select.cancel": "q" } });
+		await settle();
+		harness.browser.handleInput("\x04");
+		await settle();
+		const prompt = harness.browser.render(80)[2] ?? "";
+		expect(prompt).toContain("enter confirm");
+		expect(prompt).toContain("q cancel");
+	});
+
+	it("colors the prompt label and its keys separately", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("\x04");
+		await settle();
+		harness.browser.render(80);
+		const pairs = harness.colors;
+		expect(pairs).toContainEqual(["error", "Delete 2 sessions?"]);
+		expect(pairs).toContainEqual(["dim", "enter"]);
+		expect(pairs).toContainEqual(["dim", "escape/ctrl+c"]);
+		expect(pairs).toContainEqual(["muted", " confirm · "]);
+		expect(pairs).toContainEqual(["muted", " cancel"]);
+	});
+
+	it("ignores a second ctrl+d while confirming", async () => {
+		const harness = makeHarness();
+		await settle();
+		harness.browser.handleInput("\x04");
+		await settle();
+		harness.browser.handleInput("\x04");
+		await settle();
+		expect(harness.remove).not.toHaveBeenCalled();
+		expect(harness.browser.render(80)[2]).toContain("Delete 2 sessions");
+	});
+
+	it("ignores the confirming enter until the subtree count is known", async () => {
 		const harness = makeHarness();
 		await settle();
 		harness.browser.handleInput("\x04");
 		// Same tick: the All/Archived loads have not resolved, so the prompt
 		// cannot yet say how many sessions die. The confirm must not take.
-		harness.browser.handleInput("\x04");
+		harness.browser.handleInput("\r");
 		expect(harness.remove).not.toHaveBeenCalled();
 		await settle();
 		expect(harness.browser.render(80)[2]).toContain("Delete 2 sessions");
@@ -686,7 +722,7 @@ describe("SessionBrowser delete", () => {
 		harness.browser.handleInput("\x04");
 		await settle();
 		expect(harness.browser.render(80)[2]).toContain("Delete 2 sessions");
-		harness.browser.handleInput("\x04");
+		harness.browser.handleInput("\r");
 		await settle();
 		const rendered = text(harness);
 		expect(rendered).not.toContain("Active session");
@@ -719,7 +755,7 @@ describe("SessionBrowser delete", () => {
 		await settle();
 		harness.browser.handleInput("\x04");
 		await settle();
-		harness.browser.handleInput("\x04");
+		harness.browser.handleInput("\r");
 		await settle();
 		expect(text(harness)).toContain("unlink denied");
 		expect(text(harness)).toContain("Active session");

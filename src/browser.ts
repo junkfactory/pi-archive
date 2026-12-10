@@ -215,7 +215,7 @@ export class SessionBrowser implements Component, Focusable {
 		const keybindings = this.keybindings;
 		if (this.confirmDelete !== undefined) {
 			// Deleting removes the row's subtree, so the count must be on screen
-			// before a second ctrl+d is accepted.
+			// before a confirming enter is accepted.
 			if (this.confirmDelete.count === undefined) {
 				if (keybindings.matches(data, "tui.select.cancel")) {
 					this.confirmDelete = undefined;
@@ -223,7 +223,9 @@ export class SessionBrowser implements Component, Focusable {
 				}
 				return;
 			}
-			if (keybindings.matches(data, "app.session.delete")) {
+			// Same contract as pi's built-in picker: enter accepts, a cancel key
+			// backs out, every other key is swallowed.
+			if (keybindings.matches(data, "tui.select.confirm")) {
 				void this.confirmRemoval();
 				return;
 			}
@@ -630,22 +632,42 @@ export class SessionBrowser implements Component, Focusable {
 		return `${LABELS[scope]} (${count})`;
 	}
 
-	/** Names the real blast radius: `remove` deletes the whole subtree. */
+	/** Names the real blast radius and the live confirm/cancel keys. */
 	private confirmDeletePrompt(): string {
+		// Built-in picker formatting: resolved keys joined with "/", keys dim,
+		// labels muted. Each segment is styled on its own — nesting them inside
+		// one fg() call would drop the outer color after the first inner reset.
+		const confirm = this.theme.fg(
+			"dim",
+			this.keybindings.getKeys("tui.select.confirm").join("/"),
+		);
+		const cancel = this.theme.fg(
+			"dim",
+			this.keybindings.getKeys("tui.select.cancel").join("/"),
+		);
 		const count = this.confirmDelete?.count;
-		if (count === undefined)
-			return "Delete session and its forks? Esc to cancel";
-		const what =
-			count > 1 ? `${count} sessions (this row and its forks)` : "session";
-		return `Delete ${what}? Press Ctrl+D again to confirm · Esc to cancel`;
+		if (count === undefined) {
+			return (
+				this.theme.fg("error", "Delete session and its forks?") +
+				" " +
+				cancel +
+				this.theme.fg("muted", " cancel")
+			);
+		}
+		const what = count > 1 ? `${count} sessions` : "session";
+		return (
+			this.theme.fg("error", `Delete ${what}?`) +
+			" " +
+			confirm +
+			this.theme.fg("muted", " confirm · ") +
+			cancel +
+			this.theme.fg("muted", " cancel")
+		);
 	}
 
 	private hintLine(width: number): string {
 		if (this.confirmDelete !== undefined) {
-			return this.theme.fg(
-				"error",
-				truncateToWidth(this.confirmDeletePrompt(), width, "…"),
-			);
+			return truncateToWidth(this.confirmDeletePrompt(), width, "…");
 		}
 		if (this.status) {
 			return this.theme.fg(

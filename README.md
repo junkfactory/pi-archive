@@ -117,7 +117,7 @@ prints one.
 | `Enter`         | Open the selected session                                                                   |
 | `ctrl+a`        | Archive the selected family (Current/All only)                                              |
 | `ctrl+u`        | Restore the selected family (Archived only)                                                 |
-| `ctrl+d`        | Delete (press `ctrl+d` again to confirm)                                                    |
+| `ctrl+d`        | Delete (then `Enter` to confirm, `Esc` to cancel)                                           |
 | `ctrl+r`        | Search scope: roots only (`ctrl+r` toggles to all sessions)                                 |
 | `Esc`           | Clear the query, or close the picker when it is empty                                       |
 
@@ -145,7 +145,7 @@ start or delete the line.
 - Selecting the already-open session shows `Session already active` and keeps the picker open.
 - `ctrl+d` deletes the selected row **and its forks** — the whole subtree below it. A fork never
   drags its parent or siblings along, so deleting a child deletes only that child. The confirmation
-  states how many sessions die before a second `ctrl+d` is accepted.
+  states how many sessions die before `Enter` is accepted; `Esc` cancels.
 - Selecting an archived session restores it to its project directory first, then resumes it; `/new`
   afterwards lands next to the restored file, not inside `archive/`.
 - `ctrl+a` is refused for the open session, for a family that contains the open session, and for a
