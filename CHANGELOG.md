@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- `/pi-archive name` asks a model for a short session name and applies it like `/name`.
+- `sessionNameModel` (a `<provider>/<model>` model reference) names an unnamed session once at
+  `sessionNameOnTurn` (default 5), automatically. Unset by default, so no model call happens unless asked.
+
 ## [0.4.1]
 
 - Aligned dev dependencies with pi 1.9.0.

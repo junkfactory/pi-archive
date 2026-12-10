@@ -113,6 +113,7 @@ describe("resolveConfig", () => {
 				archiveDays: DEFAULTS.archiveDays,
 				purgeDays: DEFAULTS.purgeDays,
 				searchRootsOnly: true,
+				nameOnTurn: DEFAULTS.nameOnTurn,
 				disabled: { archive: false, purge: false },
 				warnings: [],
 			});
@@ -183,9 +184,100 @@ describe("resolveConfig", () => {
 			archiveDays: 3,
 			purgeDays: 10,
 			searchRootsOnly: true,
+			nameOnTurn: DEFAULTS.nameOnTurn,
 			disabled: { archive: false, purge: false },
 			warnings: [],
 		});
+	});
+});
+
+describe("resolveConfig().nameModel", () => {
+	it.each(["google/gemini-2.5-flash", "openrouter/anthropic/claude-x"])(
+		"keeps a valid reference verbatim: %s",
+		(value) => {
+			expect(resolveConfig({ sessionNameModel: value }).nameModel).toBe(value);
+			expect(resolveConfig({ sessionNameModel: value }).warnings).toEqual([]);
+		},
+	);
+
+	it("trims surrounding whitespace", () => {
+		const config = resolveConfig({ sessionNameModel: "  openai/gpt-5-mini  " });
+		expect(config.nameModel).toBe("openai/gpt-5-mini");
+		expect(config.warnings).toEqual([]);
+	});
+
+	it.each([undefined, null])(
+		"absent or %j yields no model and no warning",
+		(value) => {
+			const config = resolveConfig({ sessionNameModel: value });
+			expect(config.nameModel).toBeUndefined();
+			expect(config.warnings).toEqual([]);
+		},
+	);
+
+	it.each(["", "gemini", "/gemini", "openai/", "openai /gpt", 7, {}])(
+		"invalid %j yields no model and exactly one warning",
+		(value) => {
+			const config = resolveConfig({ sessionNameModel: value });
+			expect(config.nameModel).toBeUndefined();
+			expect(config.warnings).toHaveLength(1);
+			expect(config.warnings[0]).toContain("sessionNameModel");
+		},
+	);
+
+	it("an invalid sessionNameModel leaves the other fields unaffected", () => {
+		const settings = {
+			sessionArchiveDays: 3,
+			sessionArchivePurgeDays: 10,
+			sessionSearchRootsOnly: false,
+		};
+		const clean = resolveConfig(settings);
+		const bad = resolveConfig({ ...settings, sessionNameModel: "gemini" });
+		expect(bad.archiveDays).toBe(clean.archiveDays);
+		expect(bad.purgeDays).toBe(clean.purgeDays);
+		expect(bad.searchRootsOnly).toBe(clean.searchRootsOnly);
+		expect(bad.disabled).toEqual(clean.disabled);
+	});
+});
+
+describe("resolveConfig().nameOnTurn", () => {
+	it("absent yields the default turn with no warning", () => {
+		const config = resolveConfig({});
+		expect(config.nameOnTurn).toBe(5);
+		expect(config.warnings).toEqual([]);
+	});
+
+	it.each([
+		[3, 3],
+		["7", 7],
+		[0, 0],
+	])("valid %j yields %i", (value, expected) => {
+		const config = resolveConfig({ sessionNameOnTurn: value });
+		expect(config.nameOnTurn).toBe(expected);
+		expect(config.warnings).toEqual([]);
+	});
+
+	it.each([-1, "x", {}])(
+		"invalid %j yields 0 and exactly one warning",
+		(value) => {
+			const config = resolveConfig({ sessionNameOnTurn: value });
+			expect(config.nameOnTurn).toBe(0);
+			expect(config.warnings).toHaveLength(1);
+			expect(config.warnings[0]).toContain("sessionNameOnTurn");
+		},
+	);
+
+	it("an invalid turn leaves nameModel, archiveDays and purgeDays unaffected", () => {
+		const settings = {
+			sessionNameModel: "openai/gpt-5-mini",
+			sessionArchiveDays: 3,
+			sessionArchivePurgeDays: 10,
+		};
+		const clean = resolveConfig(settings);
+		const bad = resolveConfig({ ...settings, sessionNameOnTurn: -1 });
+		expect(bad.nameModel).toBe(clean.nameModel);
+		expect(bad.archiveDays).toBe(clean.archiveDays);
+		expect(bad.purgeDays).toBe(clean.purgeDays);
 	});
 });
 
@@ -227,6 +319,7 @@ describe("readSettingsConfig", () => {
 			archiveDays: DEFAULTS.archiveDays,
 			purgeDays: DEFAULTS.purgeDays,
 			searchRootsOnly: true,
+			nameOnTurn: DEFAULTS.nameOnTurn,
 			disabled: { archive: false, purge: false },
 			warnings: [],
 		});

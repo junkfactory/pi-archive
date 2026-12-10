@@ -96,7 +96,11 @@ describe("pi-archive extension", () => {
 		extension(pi as never);
 
 		expect(commands.map((command) => command.name)).toEqual(["pi-archive"]);
-		expect([...handlers.keys()]).toEqual(["session_start", "session_shutdown"]);
+		expect([...handlers.keys()]).toEqual([
+			"session_start",
+			"agent_settled",
+			"session_shutdown",
+		]);
 
 		const [command] = commands;
 		if (!command) throw new Error("pi-archive command not registered");
@@ -104,6 +108,9 @@ describe("pi-archive extension", () => {
 		expect(command.description).toContain("pi-archive");
 		expect(command.getArgumentCompletions?.("sw")).toEqual([
 			{ value: "sweep", label: "sweep" },
+		]);
+		expect(command.getArgumentCompletions?.("na")).toEqual([
+			{ value: "name", label: "name" },
 		]);
 		expect(command.getArgumentCompletions?.("x")).toEqual([]);
 	});

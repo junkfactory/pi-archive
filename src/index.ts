@@ -23,6 +23,13 @@ import {
 import { SEARCH_MODE_ACTION, SessionBrowser } from "./browser.js";
 import { readSettingsConfig } from "./config.js";
 import { readLive, registerLive, unregisterLive } from "./liveness.js";
+import {
+	buildExcerpt,
+	conversationFor,
+	isNameTurn,
+	NAME_SYSTEM_PROMPT,
+	nameSession,
+} from "./naming.js";
 import { makeActions, selectSession } from "./session-actions.js";
 import { runSweep, type SweepReport } from "./sweep.js";
 
@@ -111,18 +118,32 @@ function deriveKeybindings(host: KeybindingsManager): KeybindingsManager {
 }
 
 let sweepErrorReported = false;
+/** One automatic naming attempt per session; set before any read to stay cheap. */
+let autoNameAttempted = false;
+/** Completed agent runs in this session, and the turn naming fires on. */
+let agentTurns = 0;
+let autoNameTurn = 0;
+/** `sessionNameModel` resolved once per session; the automatic path stays opt-in. */
+let autoNameModelRef: string | undefined;
 
 export default function extension(pi: ExtensionAPI): void {
 	pi.registerCommand("pi-archive", {
 		description:
-			"Browse active and archived sessions, or sweep old ones (pi-archive).",
+			"Browse active and archived sessions, sweep old ones, or name this session (pi-archive).",
 		getArgumentCompletions: (prefix) =>
-			["sweep"]
+			["sweep", "name"]
 				.filter((a) => a.startsWith(prefix))
 				.map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
-			if (args.trim() === "sweep") {
+			const sub = args.trim();
+			if (sub === "sweep") {
 				await sweepNow(ctx);
+				return;
+			}
+			if (sub === "name") {
+				// A command runs even mid-stream; naming must see the finished turn.
+				await ctx.waitForIdle();
+				await nameNow(pi, ctx);
 				return;
 			}
 			await openBrowser(ctx);
@@ -130,6 +151,12 @@ export default function extension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_start", async (event, ctx) => {
+		// A fresh or resumed session gets one automatic naming attempt of its own.
+		autoNameAttempted = false;
+		agentTurns = 0;
+		const naming = readSettingsConfig();
+		autoNameTurn = naming.nameOnTurn;
+		autoNameModelRef = naming.nameModel;
 		// Every reason, not just "startup": a /resume'd old session must be
 		// claimed so another window's sweep cannot move it (F15).
 		const agentDir = getAgentDir();
@@ -138,7 +165,14 @@ export default function extension(pi: ExtensionAPI): void {
 
 		// Auto-sweep only on startup in a dialog-capable run (F7: never delay
 		// startup; print/json runs must not start background filesystem work).
-		if (event.reason !== "startup" || !ctx.hasUI) return;
+		if (!ctx.hasUI) return;
+		if (event.reason !== "startup") {
+			// The sweep reports settings warnings on startup; other starts must not
+			// swallow them, or an invalid naming key would be invisible for a month.
+			const notify = captureNotify(ctx);
+			for (const warning of naming.warnings) notify(warning);
+			return;
+		}
 
 		const notify = captureNotify(ctx);
 		void runSweep(sweepOptions(ctx, notify)).catch((err: unknown) => {
@@ -146,6 +180,28 @@ export default function extension(pi: ExtensionAPI): void {
 			sweepErrorReported = true;
 			notify(`pi-archive: sweep failed: ${errorMessage(err)}`);
 		});
+	});
+
+	// Automatic naming is opt-in: sessionNameModel set, one attempt per session,
+	// at the configured turn, and never over a name the user chose.
+	pi.on("agent_settled", (event, ctx) => {
+		if (event.aborted) return;
+		if (!ctx.hasUI || autoNameAttempted) return;
+		agentTurns += 1;
+		if (!isNameTurn(agentTurns, autoNameTurn)) return;
+		autoNameAttempted = true;
+		if (!autoNameModelRef) return;
+		try {
+			// A renamed session keeps its name; a stale pi API throws here.
+			if (pi.getSessionName()) return;
+		} catch {
+			return;
+		}
+		void nameNow(pi, ctx, { modelRef: autoNameModelRef, quiet: true }).catch(
+			() => {
+				// Detached: a failed automatic name must never disturb the session.
+			},
+		);
 	});
 
 	pi.on("session_shutdown", async (_event, ctx) => {
@@ -222,5 +278,129 @@ async function sweepNow(ctx: ExtensionCommandContext): Promise<void> {
 			`pi-archive: sweep failed: ${errorMessage(err)}`,
 			"warning",
 		);
+	}
+}
+
+/** Chat model shape derived from the registry, so no pi-ai import is needed. */
+type NamingModel = Parameters<
+	ExtensionContext["modelRegistry"]["streamSimple"]
+>[0];
+
+/**
+ * Splits a model reference on the FIRST "/", so model ids that themselves
+ * contain "/" (OpenRouter, Ollama) still resolve. Undefined for a reference
+ * without a non-empty provider and model.
+ */
+function resolveModelRef(
+	ref: string,
+	registry: ExtensionContext["modelRegistry"],
+): NamingModel | undefined {
+	const slash = ref.indexOf("/");
+	if (slash <= 0 || slash === ref.length - 1) return undefined;
+	return registry.find(ref.slice(0, slash), ref.slice(slash + 1));
+}
+
+/** One provider call: the excerpt in, the model's raw reply out. */
+async function generateName(
+	ctx: ExtensionContext,
+	model: NamingModel,
+	excerpt: string,
+	signal: AbortSignal,
+): Promise<string> {
+	const message = await ctx.modelRegistry
+		.streamSimple(
+			model,
+			{
+				systemPrompt: NAME_SYSTEM_PROMPT,
+				messages: [{ role: "user", content: excerpt, timestamp: Date.now() }],
+			},
+			{ signal, cacheRetention: "none" },
+		)
+		.result();
+	// Provider failures resolve as a message with stopReason "error".
+	if (message.stopReason === "error")
+		throw new Error(message.errorMessage || "provider error");
+	if (message.stopReason === "aborted") throw new Error("request aborted");
+	if (message.stopReason === "length") throw new Error("name output truncated");
+	return message.content
+		.filter((block) => block.type === "text")
+		.map((block) => block.text)
+		.join("\n");
+}
+
+interface NameOptions {
+	/** Model reference for this run; defaults to `sessionNameModel`. */
+	modelRef?: string;
+	/** Automatic run: never overwrite an existing name, stay silent unless a name lands. */
+	quiet?: boolean;
+}
+
+/**
+ * `/pi-archive name` and the automatic settled-turn path. Resolves the model,
+ * asks it for a title, and applies the same `session_info` entry `/name` writes.
+ * Never throws: every failure becomes a notification or silence.
+ *
+ * Takes the base context type so the `agent_settled` hook can call it; the
+ * manual caller waits for idle itself, because only a command context can do that.
+ */
+async function nameNow(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext,
+	opts: NameOptions = {},
+): Promise<void> {
+	const quiet = opts.quiet === true;
+	try {
+		const ref = opts.modelRef ?? readSettingsConfig().nameModel;
+		const model: NamingModel | undefined =
+			ref === undefined
+				? (ctx.model as NamingModel | undefined)
+				: resolveModelRef(ref, ctx.modelRegistry);
+		if (!model) {
+			if (!quiet) {
+				safeNotify(
+					ctx,
+					ref === undefined
+						? "pi-archive: no session model available, session not named"
+						: `pi-archive: model "${ref}" not found, session not named`,
+					"warning",
+				);
+			}
+			return;
+		}
+
+		const outcome = await nameSession({
+			excerpt: buildExcerpt(
+				conversationFor(ctx.sessionManager.buildSessionProjection().messages),
+			),
+			generate: (excerpt, signal) => generateName(ctx, model, excerpt, signal),
+			getCurrentName: () => pi.getSessionName(),
+			overwrite: !quiet,
+			setSessionName: (name) => pi.setSessionName(name),
+		});
+
+		if (outcome.kind === "named") {
+			safeNotify(
+				ctx,
+				`pi-archive: named this session "${outcome.name}"`,
+				"info",
+			);
+			return;
+		}
+		if (quiet) return;
+		if (outcome.kind === "empty") {
+			safeNotify(ctx, "pi-archive: nothing to name yet", "warning");
+			return;
+		}
+		if (outcome.kind === "failed") {
+			safeNotify(ctx, `pi-archive: naming failed: ${outcome.error}`, "warning");
+		}
+	} catch (error) {
+		if (!quiet) {
+			safeNotify(
+				ctx,
+				`pi-archive: naming failed: ${errorMessage(error)}`,
+				"warning",
+			);
+		}
 	}
 }

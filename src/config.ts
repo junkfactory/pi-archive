@@ -7,6 +7,10 @@ export interface ArchiveConfig {
 	archiveDays: number;
 	purgeDays: number;
 	searchRootsOnly: boolean;
+	/** `sessionNameModel` as a model reference; undefined when absent or invalid. */
+	nameModel?: string;
+	/** Turn at which automatic naming fires; 0 disables it. */
+	nameOnTurn: number;
 	disabled: { archive: boolean; purge: boolean };
 	warnings: string[];
 }
@@ -16,6 +20,7 @@ export const DEFAULTS = {
 	archiveDays: 7,
 	purgeDays: 90,
 	searchRootsOnly: true,
+	nameOnTurn: 5,
 };
 
 export interface ConfigDeps {
@@ -52,8 +57,8 @@ function invalid(key: string, value: unknown, behavior: string): ResolvedDays {
 	};
 }
 
-/** One key of the table: absent → default, 0 → disabled, negative/NaN/string/object → disabled + warning. */
-function resolveDays(
+/** One numeric key: absent → default, 0 → disabled, negative/NaN/string/object → disabled + warning. */
+function resolveCount(
 	key: string,
 	value: unknown,
 	fallback: number,
@@ -77,6 +82,12 @@ function resolveDays(
 	return { days, disabled: false };
 }
 
+/** `<provider>/<model>`: both halves non-empty, no whitespace anywhere. */
+function isModelReference(value: string): boolean {
+	const slash = value.indexOf("/");
+	return slash > 0 && slash < value.length - 1 && !/\s/.test(value);
+}
+
 /**
  * Pure resolver. `raw` is the parsed settings object; unknown or non-object
  * input yields defaults. Invalid values disable the behavior and record a
@@ -84,13 +95,13 @@ function resolveDays(
  */
 export function resolveConfig(raw: unknown): ArchiveConfig {
 	const settings = isPlainRecord(raw) ? raw : {};
-	const archive = resolveDays(
+	const archive = resolveCount(
 		"sessionArchiveDays",
 		settings.sessionArchiveDays,
 		DEFAULTS.archiveDays,
 		"auto-archive",
 	);
-	const purge = resolveDays(
+	const purge = resolveCount(
 		"sessionArchivePurgeDays",
 		settings.sessionArchivePurgeDays,
 		DEFAULTS.purgeDays,
@@ -112,10 +123,30 @@ export function resolveConfig(raw: unknown): ArchiveConfig {
 		searchRootsOnly = true;
 	}
 
+	const nameTurn = resolveCount(
+		"sessionNameOnTurn",
+		settings.sessionNameOnTurn,
+		DEFAULTS.nameOnTurn,
+		"automatic session naming",
+	);
+	if (nameTurn.warning) warnings.push(nameTurn.warning);
+
+	let nameModel: string | undefined;
+	const modelRef = settings.sessionNameModel;
+	if (typeof modelRef === "string" && isModelReference(modelRef.trim())) {
+		nameModel = modelRef.trim();
+	} else if (modelRef !== undefined && modelRef !== null) {
+		warnings.push(
+			`pi-archive: ignoring invalid sessionNameModel=${describeValue(modelRef)} (expected a model reference "<provider>/<model>"); automatic naming stays off`,
+		);
+	}
+
 	return {
 		archiveDays: archive.days,
 		purgeDays: purge.days,
 		searchRootsOnly,
+		nameModel,
+		nameOnTurn: nameTurn.days,
 		disabled: { archive: archive.disabled, purge: purge.disabled },
 		warnings,
 	};
