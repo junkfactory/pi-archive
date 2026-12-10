@@ -21,7 +21,7 @@ import {
 	TUI_KEYBINDINGS,
 } from "@earendil-works/pi-tui";
 import { SEARCH_MODE_ACTION, SessionBrowser } from "./browser.js";
-import { readSettingsConfig } from "./config.js";
+import { readConfig } from "./config.js";
 import { readLive, registerLive, unregisterLive } from "./liveness.js";
 import {
 	buildExcerpt,
@@ -73,7 +73,7 @@ function sweepOptions(ctx: ExtensionContext, onWarn?: (msg: string) => void) {
 		agentDir,
 		sessionsRoot: join(agentDir, "sessions"),
 		activeSessionFile: ctx.sessionManager.getSessionFile(),
-		config: readSettingsConfig(),
+		config: readConfig(),
 		onWarn,
 	};
 }
@@ -123,7 +123,7 @@ let autoNameAttempted = false;
 /** Completed agent runs in this session, and the turn naming fires on. */
 let agentTurns = 0;
 let autoNameTurn = 0;
-/** `sessionNameModel` resolved once per session; the automatic path stays opt-in. */
+/** `nameModel` resolved once per session; the automatic path stays opt-in. */
 let autoNameModelRef: string | undefined;
 
 export default function extension(pi: ExtensionAPI): void {
@@ -154,7 +154,7 @@ export default function extension(pi: ExtensionAPI): void {
 		// A fresh or resumed session gets one automatic naming attempt of its own.
 		autoNameAttempted = false;
 		agentTurns = 0;
-		const naming = readSettingsConfig();
+		const naming = readConfig();
 		autoNameTurn = naming.nameOnTurn;
 		autoNameModelRef = naming.nameModel;
 		// Every reason, not just "startup": a /resume'd old session must be
@@ -167,7 +167,7 @@ export default function extension(pi: ExtensionAPI): void {
 		// startup; print/json runs must not start background filesystem work).
 		if (!ctx.hasUI) return;
 		if (event.reason !== "startup") {
-			// The sweep reports settings warnings on startup; other starts must not
+			// The sweep reports config warnings on startup; other starts must not
 			// swallow them, or an invalid naming key would be invisible for a month.
 			const notify = captureNotify(ctx);
 			for (const warning of naming.warnings) notify(warning);
@@ -182,7 +182,7 @@ export default function extension(pi: ExtensionAPI): void {
 		});
 	});
 
-	// Automatic naming is opt-in: sessionNameModel set, one attempt per session,
+	// Automatic naming is opt-in: nameModel set, one attempt per session,
 	// at the configured turn, and never over a name the user chose.
 	pi.on("agent_settled", (event, ctx) => {
 		if (event.aborted) return;
@@ -231,7 +231,7 @@ async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 	// Preload so the first frame is not empty. `actions.load` caches per scope,
 	// so the component's own initial load resolves without another disk pass.
 	await actions.load("current").catch(() => {});
-	const config = readSettingsConfig();
+	const config = readConfig();
 
 	const result = await ctx.ui.custom<BrowserResult>(
 		(tui, theme, keybindings, done) =>
@@ -337,7 +337,7 @@ async function generateName(
 }
 
 interface NameOptions {
-	/** Model reference for this run; defaults to `sessionNameModel`. */
+	/** Model reference for this run; defaults to `nameModel`. */
 	modelRef?: string;
 	/** Automatic run: never overwrite an existing name, stay silent unless a name lands. */
 	quiet?: boolean;
@@ -358,7 +358,7 @@ async function nameNow(
 ): Promise<void> {
 	const quiet = opts.quiet === true;
 	try {
-		const ref = opts.modelRef ?? readSettingsConfig().nameModel;
+		const ref = opts.modelRef ?? readConfig().nameModel;
 		const model: NamingModel | undefined =
 			ref === undefined
 				? (ctx.model as NamingModel | undefined)

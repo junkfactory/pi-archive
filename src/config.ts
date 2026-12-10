@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
-/** Retention config resolved from the machine-wide settings file. */
+/** Retention config resolved from the bundled config file plus the user override. */
 export interface ArchiveConfig {
 	archiveDays: number;
 	purgeDays: number;
 	searchRootsOnly: boolean;
-	/** `sessionNameModel` as a model reference; undefined when absent or invalid. */
+	/** `nameModel` as a model reference; undefined when absent or invalid. */
 	nameModel?: string;
 	/** Turn at which automatic naming fires; 0 disables it. */
 	nameOnTurn: number;
@@ -15,7 +16,7 @@ export interface ArchiveConfig {
 	warnings: string[];
 }
 
-/** Fallbacks used only when a key is absent (or `null`). */
+/** Fallbacks used only when a key is absent (or `null`); mirrors pi-archive.json. */
 export const DEFAULTS = {
 	archiveDays: 7,
 	purgeDays: 90,
@@ -23,9 +24,27 @@ export const DEFAULTS = {
 	nameOnTurn: 3,
 };
 
+/** Shipped defaults: `<package root>/pi-archive.json`, next to package.json. */
+export const BUNDLED_CONFIG_PATH = join(
+	dirname(fileURLToPath(import.meta.url)),
+	"..",
+	"pi-archive.json",
+);
+
+/**
+ * Per-machine override. A function, not a constant: tests and
+ * `PI_CODING_AGENT_DIR` re-point `getAgentDir()` after this module loads.
+ */
+export function userConfigPath(): string {
+	return join(getAgentDir(), "extensions", "pi-archive.json");
+}
+
 export interface ConfigDeps {
-	/** Reads a UTF-8 text file. Injected in tests so no real settings file is touched. */
+	/** Reads a UTF-8 text file. Injected in tests so no real config file is touched. */
 	readFile?: (path: string) => string;
+	/** Test seams; production uses the exported paths. */
+	bundledPath?: string;
+	userPath?: string;
 }
 
 interface ResolvedDays {
@@ -89,21 +108,21 @@ function isModelReference(value: string): boolean {
 }
 
 /**
- * Pure resolver. `raw` is the parsed settings object; unknown or non-object
- * input yields defaults. Invalid values disable the behavior and record a
- * warning rather than silently falling back.
+ * Pure resolver. `raw` is the merged config object; unknown or non-object input
+ * yields defaults. Invalid values disable the behavior and record a warning
+ * rather than silently falling back.
  */
 export function resolveConfig(raw: unknown): ArchiveConfig {
 	const settings = isPlainRecord(raw) ? raw : {};
 	const archive = resolveCount(
-		"sessionArchiveDays",
-		settings.sessionArchiveDays,
+		"archiveDays",
+		settings.archiveDays,
 		DEFAULTS.archiveDays,
 		"auto-archive",
 	);
 	const purge = resolveCount(
-		"sessionArchivePurgeDays",
-		settings.sessionArchivePurgeDays,
+		"purgeDays",
+		settings.purgeDays,
 		DEFAULTS.purgeDays,
 		"purge",
 	);
@@ -113,31 +132,31 @@ export function resolveConfig(raw: unknown): ArchiveConfig {
 	if (purge.warning) warnings.push(purge.warning);
 
 	let searchRootsOnly = DEFAULTS.searchRootsOnly;
-	const rootsOnly = settings.sessionSearchRootsOnly;
+	const rootsOnly = settings.searchRootsOnly;
 	if (typeof rootsOnly === "boolean") {
 		searchRootsOnly = rootsOnly;
 	} else if (rootsOnly !== undefined && rootsOnly !== null) {
 		warnings.push(
-			`pi-archive: ignoring invalid sessionSearchRootsOnly=${describeValue(rootsOnly)} (expected a boolean); root-session search stays the default`,
+			`pi-archive: ignoring invalid searchRootsOnly=${describeValue(rootsOnly)} (expected a boolean); root-session search stays the default`,
 		);
 		searchRootsOnly = true;
 	}
 
 	const nameTurn = resolveCount(
-		"sessionNameOnTurn",
-		settings.sessionNameOnTurn,
+		"nameOnTurn",
+		settings.nameOnTurn,
 		DEFAULTS.nameOnTurn,
 		"automatic session naming",
 	);
 	if (nameTurn.warning) warnings.push(nameTurn.warning);
 
 	let nameModel: string | undefined;
-	const modelRef = settings.sessionNameModel;
+	const modelRef = settings.nameModel;
 	if (typeof modelRef === "string" && isModelReference(modelRef.trim())) {
 		nameModel = modelRef.trim();
 	} else if (modelRef !== undefined && modelRef !== null) {
 		warnings.push(
-			`pi-archive: ignoring invalid sessionNameModel=${describeValue(modelRef)} (expected a model reference "<provider>/<model>"); automatic naming stays off`,
+			`pi-archive: ignoring invalid nameModel=${describeValue(modelRef)} (expected a model reference "<provider>/<model>"); automatic naming stays off`,
 		);
 	}
 
@@ -152,21 +171,76 @@ export function resolveConfig(raw: unknown): ArchiveConfig {
 	};
 }
 
-/**
- * Reads `join(getAgentDir(), "settings.json")` directly. Deliberately not
- * `pi.getSettings()`: that deep-merges `<cwd>/.pi/settings.json`, which would
- * let a repo-local file change retention for every project on the machine.
- * Missing or unparseable files yield defaults.
- */
-export function readSettingsConfig(deps: ConfigDeps = {}): ArchiveConfig {
-	const read = deps.readFile ?? ((path: string) => readFileSync(path, "utf8"));
+export interface OverrideResult {
+	merged: Record<string, unknown>;
+	/** Set when the override file exists but is unusable. */
+	warning?: string;
+}
 
-	let raw: unknown = null;
+/**
+ * Shallow merge: a key present in the override wins wholesale, an absent key
+ * keeps the bundled value. A malformed file is ignored with one warning, so a
+ * broken override never breaks a session.
+ */
+export function applyUserOverride(
+	base: Record<string, unknown>,
+	overrideText: string | undefined,
+	overridePath: string,
+): OverrideResult {
+	if (overrideText === undefined) return { merged: base };
+	let overrides: unknown;
 	try {
-		raw = JSON.parse(read(join(getAgentDir(), "settings.json")));
+		overrides = JSON.parse(overrideText);
 	} catch {
-		raw = null;
+		return {
+			merged: base,
+			warning: `pi-archive: ignoring ${overridePath} (not valid JSON); bundled defaults are in effect`,
+		};
+	}
+	if (!isPlainRecord(overrides)) {
+		return {
+			merged: base,
+			warning: `pi-archive: ignoring ${overridePath} (expected a JSON object); bundled defaults are in effect`,
+		};
+	}
+	return { merged: { ...base, ...overrides } };
+}
+
+/** One JSON object from `path`; missing or unusable files read as `{}`. */
+function readObject(
+	read: (path: string) => string,
+	path: string,
+): Record<string, unknown> {
+	try {
+		const parsed: unknown = JSON.parse(read(path));
+		return isPlainRecord(parsed) ? parsed : {};
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * Reads the bundled defaults, shallow-merges the optional user override, then
+ * resolves and validates. Never throws: a missing or broken file falls back to
+ * `DEFAULTS`, and an unusable override becomes a warning. Only the bundled path
+ * and `~/.pi/agent/extensions/pi-archive.json` are read — never a repo-local
+ * file, so a project cannot change retention for the whole machine.
+ */
+export function readConfig(deps: ConfigDeps = {}): ArchiveConfig {
+	const read = deps.readFile ?? ((path: string) => readFileSync(path, "utf8"));
+	const userPath = deps.userPath ?? userConfigPath();
+	const base = readObject(read, deps.bundledPath ?? BUNDLED_CONFIG_PATH);
+
+	let overrideText: string | undefined;
+	try {
+		overrideText = read(userPath);
+	} catch {
+		// No override file: bundled defaults alone.
+		overrideText = undefined;
 	}
 
-	return resolveConfig(raw);
+	const { merged, warning } = applyUserOverride(base, overrideText, userPath);
+	const config = resolveConfig(merged);
+	if (warning !== undefined) config.warnings.unshift(warning);
+	return config;
 }

@@ -20,33 +20,42 @@ Try it without installing:
 pi --extension /path/to/pi-archive/extensions/index.ts
 ```
 
-## Settings
+## Configuration
 
-All five keys are top-level entries in `~/.pi/agent/settings.json`:
+Defaults ship in [`pi-archive.json`](./pi-archive.json). To change a value, create
+`~/.pi/agent/extensions/pi-archive.json` with only the keys you want:
 
-| Key                        | Default | Meaning                                                                                     |
-|----------------------------|---------|---------------------------------------------------------------------------------------------|
-| `sessionArchiveDays`       | `7`     | Archive a family when every session in it is older than this many days                      |
-| `sessionArchivePurgeDays`  | `90`    | Delete archived sessions older than this many days                                          |
-| `sessionNameModel`         | —       | Model reference (`<provider>/<model>`) that names sessions; unset means no automatic naming |
-| `sessionNameOnTurn`        | `3`     | Agent turn at which an unnamed session is auto-named; `0` disables it                       |
+```json
+{ "nameModel": "google/gemini-2.5-flash" }
+```
+
+The override is a shallow merge over the bundled file: a key you set wins wholesale, and every key
+you omit keeps its bundled default. An empty `{}` means "all defaults".
+
+| Key               | Default  | Meaning                                                                                      |
+|-------------------|----------|----------------------------------------------------------------------------------------------|
+| `archiveDays`     | `7`      | Archive a family when every session in it is older than this many days                       |
+| `purgeDays`       | `90`     | Delete archived sessions older than this many days                                           |
+| `searchRootsOnly` | `true`   | Picker search matches root sessions only (`false` includes fork children)                    |
+| `nameModel`       | `null`   | Model reference (`<provider>/<model>`) that names sessions; `null` means no automatic naming |
+| `nameOnTurn`      | `3`      | Agent turn at which an unnamed session is auto-named; `0` disables it                        |
 
 - `0` disables that behavior (no archiving / no purging).
 - A negative or non-numeric value also disables the behavior and reports a warning instead of
   silently falling back to the default.
-- Only `~/.pi/agent/settings.json` is read — never a repo-local `.pi/settings.json`, so a project
-  cannot change retention for the whole machine.
-- `sessionSearchRootsOnly: false` makes picker queries match all sessions (parents and fork
-  children). The default `true` matches root sessions only. An invalid value warns and falls back
-  to `true`.
+- Only the bundled `pi-archive.json` and `~/.pi/agent/extensions/pi-archive.json` are read — never a
+  repo-local file, so a project cannot change retention for the whole machine.
+- A malformed override file is ignored with a warning; the bundled defaults stay in effect.
+- `searchRootsOnly: false` makes picker queries match all sessions (parents and fork children). An
+  invalid value warns and falls back to `true`.
 
 ### Session naming
 
-`sessionNameModel` takes a model reference, e.g. `"google/gemini-2.5-flash"`. A value that is not
+`nameModel` takes a model reference, e.g. `"google/gemini-2.5-flash"`. A value that is not
 `<provider>/<model>` is ignored with a warning, and automatic naming stays off. The key is
 opt-in: with it unset, pi-archive never calls a model on its own, and `/pi-archive name` uses the
-session's own model. Automatic naming waits for the configured turn (`sessionNameOnTurn`, default
-3) of an unnamed session, tries once, and never replaces an existing name. `sessionNameOnTurn`
+session's own model. Automatic naming waits for the configured turn (`nameOnTurn`, default
+3) of an unnamed session, tries once, and never replaces an existing name. `nameOnTurn`
 counts completed turns; an aborted run does not count. The attempt is spent at that turn, so a
 name cleared afterwards is not generated again. A session whose name was cleared counts as
 unnamed.
@@ -89,8 +98,8 @@ count, e.g. `archived 3 from 2 families, purged 0`.
 `/pi-archive name` waits for the stream to finish, overwrites an existing name, and reports what it
 set or one warning on failure. The notice names the model that wrote the title, e.g.
 `pi-archive (opencode-go/hy4-flash): named this session "Refactor the picker"`. With
-`sessionNameModel` set, an unnamed session is named once automatically, at the
-`sessionNameOnTurn` turn (default 3), with the same notice; failures stay silent. `/name` is
+`nameModel` set, an unnamed session is named once automatically, at the
+`nameOnTurn` turn (default 3), with the same notice; failures stay silent. `/name` is
 untouched, and pi-archive adds no notice of its own for it because the built-in command already
 prints one.
 
@@ -153,7 +162,7 @@ Sessions and their forks are treated as one unit:
 
 ## Purge
 
-Archived files older than `sessionArchivePurgeDays` are deleted with `trash` (macOS
+Archived files older than `purgeDays` are deleted with `trash` (macOS
 `/usr/bin/trash`). Unattended purge **never** falls back to `unlink`: if `trash` is missing or
 fails, the whole purge phase is skipped with one warning and every file is left in place.
 Manual deletion in the picker (`ctrl+d`) is interactive and may fall back to `unlink`. It deletes
@@ -183,8 +192,8 @@ The age-based sweep scans only `~/.pi/agent/sessions`. If you start pi with a cu
 ## Uninstall / rollback
 
 Stop using the extension by removing its entry from `packages` in `~/.pi/agent/settings.json` (or
-by dropping `--extension`); no other package and no pi core code is modified. Deleting the two
-settings keys restores the defaults.
+by dropping `--extension`); no other package and no pi core code is modified. Deleting
+`~/.pi/agent/extensions/pi-archive.json` restores the bundled defaults.
 
 Nothing is destroyed by uninstalling: archived sessions stay where they are and can be moved back
 with a plain `mv`:

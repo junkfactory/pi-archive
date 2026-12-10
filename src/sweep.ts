@@ -122,7 +122,7 @@ export async function runSweep(opts: SweepOptions): Promise<SweepReport> {
 	}
 
 	if (opts.config.disabled.purge) {
-		warn("pi-archive: purge disabled (sessionArchivePurgeDays)");
+		warn("pi-archive: purge disabled (purgeDays)");
 		return report;
 	}
 

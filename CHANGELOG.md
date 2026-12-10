@@ -4,8 +4,12 @@
 
 - `/pi-archive name` asks a model for a short session name and applies it like `/name`; the notice
   names the model that produced the title.
-- `sessionNameModel` (a `<provider>/<model>` model reference) names an unnamed session once at
-  `sessionNameOnTurn` (default 3), automatically. Unset by default, so no model call happens unless asked.
+- `nameModel` (a `<provider>/<model>` model reference) names an unnamed session once at
+  `nameOnTurn` (default 3), automatically. Unset by default, so no model call happens unless asked.
+- **Breaking:** configuration moved out of `~/.pi/agent/settings.json` into a bundled
+  [`pi-archive.json`](./pi-archive.json) with an optional override at
+  `~/.pi/agent/extensions/pi-archive.json`. Keys are now `archiveDays`, `purgeDays`,
+  `searchRootsOnly`, `nameModel`, `nameOnTurn`; old `session*` keys are ignored.
 
 ## [0.4.1]
 

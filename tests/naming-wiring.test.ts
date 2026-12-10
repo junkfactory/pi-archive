@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -90,9 +90,13 @@ afterEach(() => {
 	rmSync(tempDir, { recursive: true, force: true });
 });
 
-/** Writes settings, wires the extension, and runs `session_start` for a fresh session. */
+/** Writes the config override, wires the extension, and runs `session_start` for a fresh session. */
 async function boot(settings: Record<string, unknown>) {
-	writeFileSync(join(tempDir, "settings.json"), JSON.stringify(settings));
+	mkdirSync(join(tempDir, "extensions"), { recursive: true });
+	writeFileSync(
+		join(tempDir, "extensions", "pi-archive.json"),
+		JSON.stringify(settings),
+	);
 	const wired = makePi();
 	extension(wired.pi as never);
 	const ctx = fakeCtx();
@@ -128,7 +132,7 @@ async function nameCommand(
 describe("naming wiring", () => {
 	it("/pi-archive name names an unnamed session with the parsed title", async () => {
 		const { commands, state, ctx } = await boot({
-			sessionNameModel: "fake/model",
+			nameModel: "fake/model",
 		});
 
 		await nameCommand(commands, ctx);
@@ -142,7 +146,7 @@ describe("naming wiring", () => {
 	});
 
 	it("stamps the pi session id on the model request, for OpenCode routing", async () => {
-		const { commands } = await boot({ sessionNameModel: "fake/model" });
+		const { commands } = await boot({ nameModel: "fake/model" });
 		const streamSimple = vi.fn(
 			(
 				_model: unknown,
@@ -161,7 +165,7 @@ describe("naming wiring", () => {
 
 	it("/pi-archive name overwrites an existing session name", async () => {
 		const { commands, state, ctx } = await boot({
-			sessionNameModel: "fake/model",
+			nameModel: "fake/model",
 		});
 		state.name = "Hand-picked";
 
@@ -170,10 +174,10 @@ describe("naming wiring", () => {
 		expect(state.name).toBe("Generated title");
 	});
 
-	it("automatic naming waits for sessionNameOnTurn, then names exactly once", async () => {
+	it("automatic naming waits for nameOnTurn, then names exactly once", async () => {
 		const { handlers, state } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 3,
+			nameModel: "fake/model",
+			nameOnTurn: 3,
 		});
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 		const turnCtx = fakeCtx({ modelRegistry: registry(streamSimple) });
@@ -193,10 +197,10 @@ describe("naming wiring", () => {
 		expect(streamSimple).toHaveBeenCalledTimes(1);
 	});
 
-	it("aborted settled runs do not count toward sessionNameOnTurn", async () => {
+	it("aborted settled runs do not count toward nameOnTurn", async () => {
 		const { handlers, state } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 3,
+			nameModel: "fake/model",
+			nameOnTurn: 3,
 		});
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 		const turnCtx = fakeCtx({ modelRegistry: registry(streamSimple) });
@@ -215,8 +219,8 @@ describe("naming wiring", () => {
 
 	it("automatic naming never overwrites a name at the naming turn", async () => {
 		const { handlers, state } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 1,
+			nameModel: "fake/model",
+			nameOnTurn: 1,
 		});
 		state.name = "Mine";
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
@@ -230,8 +234,8 @@ describe("naming wiring", () => {
 		expect(state.name).toBe("Mine");
 	});
 
-	it("automatic naming does nothing without sessionNameModel", async () => {
-		const { handlers, state } = await boot({ sessionNameOnTurn: 1 });
+	it("automatic naming does nothing without nameModel", async () => {
+		const { handlers, state } = await boot({ nameOnTurn: 1 });
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 
 		await agentSettled(
@@ -245,8 +249,8 @@ describe("naming wiring", () => {
 
 	it("automatic naming does nothing without UI", async () => {
 		const { handlers, state } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 1,
+			nameModel: "fake/model",
+			nameOnTurn: 1,
 		});
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 
@@ -264,8 +268,8 @@ describe("naming wiring", () => {
 
 	it("automatic naming stays silent on a provider error", async () => {
 		const { handlers, state } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 1,
+			nameModel: "fake/model",
+			nameOnTurn: 1,
 		});
 
 		await agentSettled(
@@ -281,7 +285,7 @@ describe("naming wiring", () => {
 
 	it("/pi-archive name warns with naming failed on a provider error", async () => {
 		const { commands, state } = await boot({
-			sessionNameModel: "fake/model",
+			nameModel: "fake/model",
 		});
 
 		await nameCommand(
@@ -299,8 +303,8 @@ describe("naming wiring", () => {
 
 	it("automatic naming runs at most once per session", async () => {
 		const { handlers } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 1,
+			nameModel: "fake/model",
+			nameOnTurn: 1,
 		});
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 		const turnCtx = fakeCtx({
@@ -315,8 +319,8 @@ describe("naming wiring", () => {
 
 	it("an aborted settled run never starts naming", async () => {
 		const { handlers } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 1,
+			nameModel: "fake/model",
+			nameOnTurn: 1,
 		});
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 
@@ -331,8 +335,8 @@ describe("naming wiring", () => {
 
 	it("a failed first attempt is not retried on a later settled turn", async () => {
 		const { handlers, state } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 1,
+			nameModel: "fake/model",
+			nameOnTurn: 1,
 		});
 		const streamSimple = vi.fn(() => ({ result: async () => ERROR_REPLY }));
 		const turnCtx = fakeCtx({ modelRegistry: registry(streamSimple) });
@@ -346,8 +350,8 @@ describe("naming wiring", () => {
 
 	it("automatic naming never calls the model on an already-named session", async () => {
 		const { handlers, state } = await boot({
-			sessionNameModel: "fake/model",
-			sessionNameOnTurn: 1,
+			nameModel: "fake/model",
+			nameOnTurn: 1,
 		});
 		state.name = "Mine";
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
@@ -361,7 +365,7 @@ describe("naming wiring", () => {
 	});
 
 	it("/pi-archive name waits for idle before naming", async () => {
-		const { commands, state } = await boot({ sessionNameModel: "fake/model" });
+		const { commands, state } = await boot({ nameModel: "fake/model" });
 		const waitForIdle = vi.fn(async () => {});
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 
@@ -380,7 +384,7 @@ describe("naming wiring", () => {
 
 	it("/pi-archive name warns when the configured model is not found", async () => {
 		const { commands, state } = await boot({
-			sessionNameModel: "unknown/model",
+			nameModel: "unknown/model",
 		});
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 
@@ -414,7 +418,7 @@ describe("naming wiring", () => {
 	});
 
 	it("bash execution output never reaches the naming model", async () => {
-		const { commands } = await boot({ sessionNameModel: "fake/model" });
+		const { commands } = await boot({ nameModel: "fake/model" });
 		const streamSimple = vi.fn(() => ({ result: async () => OK_REPLY }));
 
 		await nameCommand(

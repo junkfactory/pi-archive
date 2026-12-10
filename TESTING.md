@@ -48,13 +48,16 @@ rm -rf /tmp/pa-agent
 mkdir -p /tmp/pa-agent
 cp -R ~/.pi/agent/sessions /tmp/pa-agent/
 cp ~/.pi/agent/settings.json /tmp/pa-agent/    # sessions + settings only, never auth.json
+mkdir -p /tmp/pa-agent/extensions
+cp ~/.pi/agent/extensions/pi-archive.json /tmp/pa-agent/extensions/ 2>/dev/null || true   # override only
 du -sh /tmp/pa-agent/sessions                   # note the baseline size
 ```
 
 `PI_CODING_AGENT_DIR` is an existing pi variable, so no code seam is needed for this.
 
 - [ ] `/tmp/pa-agent/sessions` contains the same project dirs as the real tree, and
-      `/tmp/pa-agent/auth.json` does **not** exist.
+      `/tmp/pa-agent/auth.json` does **not** exist. The copied `extensions/pi-archive.json` override
+      is optional: it is copied only when you already have one.
 
 ### 1. Startup + picker smoke
 
@@ -119,15 +122,12 @@ diff -r --brief ~/.pi/agent/sessions /tmp/pa-agent/sessions | head -40
 
 ### 4. Purge, and purge with `trash` absent
 
-First make archives eligible: set a 1-day window and backdate one archived file.
+First make archives eligible: set a 1-day window and backdate one archived file. The `echo`
+replaces any override copied in step 0 — fine here, the copy is disposable.
 
 ```bash
-node -e '
-  const p="/tmp/pa-agent/settings.json";
-  const s=JSON.parse(require("fs").readFileSync(p,"utf8"));
-  s.sessionArchivePurgeDays=1;
-  require("fs").writeFileSync(p, JSON.stringify(s,null,2));
-'
+mkdir -p /tmp/pa-agent/extensions
+echo '{ "purgeDays": 1 }' > /tmp/pa-agent/extensions/pi-archive.json
 f=$(find /tmp/pa-agent/sessions -path '*/archive/*.jsonl' | head -1)
 touch -t 202001010000 "$f" && ls -l "$f"
 ```
@@ -168,7 +168,7 @@ PI_CODING_AGENT_DIR=/tmp/pa-agent \
 ```
 
 - [ ] In window A, `/resume` into a session old enough to be stale (mtime older than
-      `sessionArchiveDays`).
+      `archiveDays`).
 - [ ] In window B, `/pi-archive sweep` → that family does not move
       (`diff -r ~/.pi/agent/sessions /tmp/pa-agent/sessions` shows it still in place).
 - [ ] Quit window A, sweep again in window B → the family now archives.
@@ -176,9 +176,12 @@ PI_CODING_AGENT_DIR=/tmp/pa-agent \
 
 ### 6. Config edge cases
 
-- [ ] `"sessionArchiveDays": 0` → sweep archives nothing, purge still applies.
-- [ ] `"sessionArchiveDays": "x"` → nothing archived and one warning (not silently the default).
-- [ ] `"sessionArchivePurgeDays": -1` → no purge, warning shown.
+- [ ] `{ "archiveDays": 0 }` → sweep archives nothing, purge still applies.
+- [ ] `{ "archiveDays": "x" }` → nothing archived and one warning (not silently the default).
+- [ ] `{ "purgeDays": -1 }` → no purge, warning shown.
+- [ ] An override with only `{ "nameModel": "<provider>/<model>" }` → naming uses it and retention
+      stays at the bundled defaults.
+- [ ] A malformed override → one `ignoring …` warning, bundled defaults in effect.
 
 ### 7. Cleanup
 

@@ -1,11 +1,22 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULTS, readSettingsConfig, resolveConfig } from "../src/config.js";
-
-const GLOBAL_SETTINGS = join(getAgentDir(), "settings.json");
+import {
+	BUNDLED_CONFIG_PATH,
+	DEFAULTS,
+	readConfig,
+	resolveConfig,
+	userConfigPath,
+} from "../src/config.js";
 
 interface Row {
 	name: string;
@@ -120,8 +131,8 @@ describe("resolveConfig", () => {
 		}
 	});
 
-	it.each(ROWS)("sessionArchiveDays: $name", (row) => {
-		const config = resolveConfig(rawWith("sessionArchiveDays", row));
+	it.each(ROWS)("archiveDays: $name", (row) => {
+		const config = resolveConfig(rawWith("archiveDays", row));
 		expect(config.archiveDays).toBe(row.days);
 		expect(config.disabled.archive).toBe(row.disabled);
 		expect(config.warnings).toHaveLength(row.warnings);
@@ -130,8 +141,8 @@ describe("resolveConfig", () => {
 		expect(config.disabled.purge).toBe(false);
 	});
 
-	it.each(ROWS)("sessionArchivePurgeDays: $name", (row) => {
-		const config = resolveConfig(rawWith("sessionArchivePurgeDays", row));
+	it.each(ROWS)("purgeDays: $name", (row) => {
+		const config = resolveConfig(rawWith("purgeDays", row));
 		// Absent/null keep the purge default (90), not the archive default in `row.days`.
 		const expected =
 			row.value === undefined || row.value === null
@@ -146,41 +157,39 @@ describe("resolveConfig", () => {
 
 	it("names the offending key in the warning", () => {
 		const config = resolveConfig({
-			sessionArchiveDays: -1,
-			sessionArchivePurgeDays: "x",
+			archiveDays: -1,
+			purgeDays: "x",
 		});
 		expect(config.warnings).toHaveLength(2);
-		expect(config.warnings[0]).toContain("sessionArchiveDays");
-		expect(config.warnings[1]).toContain("sessionArchivePurgeDays");
+		expect(config.warnings[0]).toContain("archiveDays");
+		expect(config.warnings[1]).toContain("purgeDays");
 		expect(config.disabled).toEqual({ archive: true, purge: true });
 	});
 
 	it.each([
 		{ name: "absent", raw: {}, expected: true },
-		{ name: "null", raw: { sessionSearchRootsOnly: null }, expected: true },
-		{ name: "true", raw: { sessionSearchRootsOnly: true }, expected: true },
-		{ name: "false", raw: { sessionSearchRootsOnly: false }, expected: false },
-	])("sessionSearchRootsOnly: $name", ({ raw, expected }) => {
+		{ name: "null", raw: { searchRootsOnly: null }, expected: true },
+		{ name: "true", raw: { searchRootsOnly: true }, expected: true },
+		{ name: "false", raw: { searchRootsOnly: false }, expected: false },
+	])("searchRootsOnly: $name", ({ raw, expected }) => {
 		const config = resolveConfig(raw);
 		expect(config.searchRootsOnly).toBe(expected);
 		expect(config.warnings).toEqual([]);
 	});
 
 	it.each(["false", 1, {}])(
-		"sessionSearchRootsOnly: invalid %j warns and stays true",
+		"searchRootsOnly: invalid %j warns and stays true",
 		(value) => {
-			const config = resolveConfig({ sessionSearchRootsOnly: value });
+			const config = resolveConfig({ searchRootsOnly: value });
 			expect(config.searchRootsOnly).toBe(true);
 			expect(config.warnings).toEqual([
-				`pi-archive: ignoring invalid sessionSearchRootsOnly=${JSON.stringify(value)} (expected a boolean); root-session search stays the default`,
+				`pi-archive: ignoring invalid searchRootsOnly=${JSON.stringify(value)} (expected a boolean); root-session search stays the default`,
 			]);
 		},
 	);
 
 	it("accepts both keys together", () => {
-		expect(
-			resolveConfig({ sessionArchiveDays: 3, sessionArchivePurgeDays: 10 }),
-		).toEqual({
+		expect(resolveConfig({ archiveDays: 3, purgeDays: 10 })).toEqual({
 			archiveDays: 3,
 			purgeDays: 10,
 			searchRootsOnly: true,
@@ -195,13 +204,13 @@ describe("resolveConfig().nameModel", () => {
 	it.each(["google/gemini-2.5-flash", "openrouter/anthropic/claude-x"])(
 		"keeps a valid reference verbatim: %s",
 		(value) => {
-			expect(resolveConfig({ sessionNameModel: value }).nameModel).toBe(value);
-			expect(resolveConfig({ sessionNameModel: value }).warnings).toEqual([]);
+			expect(resolveConfig({ nameModel: value }).nameModel).toBe(value);
+			expect(resolveConfig({ nameModel: value }).warnings).toEqual([]);
 		},
 	);
 
 	it("trims surrounding whitespace", () => {
-		const config = resolveConfig({ sessionNameModel: "  openai/gpt-5-mini  " });
+		const config = resolveConfig({ nameModel: "  openai/gpt-5-mini  " });
 		expect(config.nameModel).toBe("openai/gpt-5-mini");
 		expect(config.warnings).toEqual([]);
 	});
@@ -209,7 +218,7 @@ describe("resolveConfig().nameModel", () => {
 	it.each([undefined, null])(
 		"absent or %j yields no model and no warning",
 		(value) => {
-			const config = resolveConfig({ sessionNameModel: value });
+			const config = resolveConfig({ nameModel: value });
 			expect(config.nameModel).toBeUndefined();
 			expect(config.warnings).toEqual([]);
 		},
@@ -218,21 +227,21 @@ describe("resolveConfig().nameModel", () => {
 	it.each(["", "gemini", "/gemini", "openai/", "openai /gpt", 7, {}])(
 		"invalid %j yields no model and exactly one warning",
 		(value) => {
-			const config = resolveConfig({ sessionNameModel: value });
+			const config = resolveConfig({ nameModel: value });
 			expect(config.nameModel).toBeUndefined();
 			expect(config.warnings).toHaveLength(1);
-			expect(config.warnings[0]).toContain("sessionNameModel");
+			expect(config.warnings[0]).toContain("nameModel");
 		},
 	);
 
-	it("an invalid sessionNameModel leaves the other fields unaffected", () => {
+	it("an invalid nameModel leaves the other fields unaffected", () => {
 		const settings = {
-			sessionArchiveDays: 3,
-			sessionArchivePurgeDays: 10,
-			sessionSearchRootsOnly: false,
+			archiveDays: 3,
+			purgeDays: 10,
+			searchRootsOnly: false,
 		};
 		const clean = resolveConfig(settings);
-		const bad = resolveConfig({ ...settings, sessionNameModel: "gemini" });
+		const bad = resolveConfig({ ...settings, nameModel: "gemini" });
 		expect(bad.archiveDays).toBe(clean.archiveDays);
 		expect(bad.purgeDays).toBe(clean.purgeDays);
 		expect(bad.searchRootsOnly).toBe(clean.searchRootsOnly);
@@ -252,7 +261,7 @@ describe("resolveConfig().nameOnTurn", () => {
 		["7", 7],
 		[0, 0],
 	])("valid %j yields %i", (value, expected) => {
-		const config = resolveConfig({ sessionNameOnTurn: value });
+		const config = resolveConfig({ nameOnTurn: value });
 		expect(config.nameOnTurn).toBe(expected);
 		expect(config.warnings).toEqual([]);
 	});
@@ -260,28 +269,28 @@ describe("resolveConfig().nameOnTurn", () => {
 	it.each([-1, "x", {}])(
 		"invalid %j yields 0 and exactly one warning",
 		(value) => {
-			const config = resolveConfig({ sessionNameOnTurn: value });
+			const config = resolveConfig({ nameOnTurn: value });
 			expect(config.nameOnTurn).toBe(0);
 			expect(config.warnings).toHaveLength(1);
-			expect(config.warnings[0]).toContain("sessionNameOnTurn");
+			expect(config.warnings[0]).toContain("nameOnTurn");
 		},
 	);
 
 	it("an invalid turn leaves nameModel, archiveDays and purgeDays unaffected", () => {
 		const settings = {
-			sessionNameModel: "openai/gpt-5-mini",
-			sessionArchiveDays: 3,
-			sessionArchivePurgeDays: 10,
+			nameModel: "openai/gpt-5-mini",
+			archiveDays: 3,
+			purgeDays: 10,
 		};
 		const clean = resolveConfig(settings);
-		const bad = resolveConfig({ ...settings, sessionNameOnTurn: -1 });
+		const bad = resolveConfig({ ...settings, nameOnTurn: -1 });
 		expect(bad.nameModel).toBe(clean.nameModel);
 		expect(bad.archiveDays).toBe(clean.archiveDays);
 		expect(bad.purgeDays).toBe(clean.purgeDays);
 	});
 });
 
-describe("readSettingsConfig", () => {
+describe("readConfig", () => {
 	const tempDirs: string[] = [];
 
 	function makeTempDir(): string {
@@ -295,25 +304,85 @@ describe("readSettingsConfig", () => {
 			rmSync(dir, { recursive: true, force: true });
 	});
 
-	it("reads only the global settings path", () => {
-		const readFile = vi.fn(() =>
-			JSON.stringify({ sessionArchiveDays: 30, sessionArchivePurgeDays: 365 }),
-		);
-		const config = readSettingsConfig({ readFile });
+	const BUNDLED = {
+		archiveDays: 7,
+		purgeDays: 90,
+		searchRootsOnly: true,
+		nameModel: null,
+		nameOnTurn: 3,
+	};
 
-		expect(readFile).toHaveBeenCalledTimes(1);
-		expect(readFile).toHaveBeenCalledWith(GLOBAL_SETTINGS);
+	/** In-memory `readFile` seam: anything not listed throws ENOENT. */
+	function reader(files: Record<string, string>) {
+		return vi.fn((path: string) => {
+			const text = files[path];
+			if (text === undefined) {
+				throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+			}
+			return text;
+		});
+	}
+
+	it("reads the bundled file plus the user override, in that order", () => {
+		const bundledPath = "/pkg/pi-archive.json";
+		const userPath = "/agent/extensions/pi-archive.json";
+		const readFile = reader({
+			[bundledPath]: JSON.stringify(BUNDLED),
+			[userPath]: JSON.stringify({ archiveDays: 30 }),
+		});
+
+		const config = readConfig({ readFile, bundledPath, userPath });
+
+		expect(readFile.mock.calls.map(([path]) => path)).toEqual([
+			bundledPath,
+			userPath,
+		]);
 		expect(config.archiveDays).toBe(30);
-		expect(config.purgeDays).toBe(365);
-		expect(config.disabled).toEqual({ archive: false, purge: false });
+		expect(config.purgeDays).toBe(90);
 		expect(config.warnings).toEqual([]);
 	});
 
-	it("falls back to defaults when the file is missing", () => {
-		const config = readSettingsConfig({
-			readFile: () => {
-				throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-			},
+	it("keeps every bundled default when the override sets only nameModel", () => {
+		const config = readConfig({
+			readFile: reader({
+				"/pkg/pi-archive.json": JSON.stringify(BUNDLED),
+				"/agent/extensions/pi-archive.json": JSON.stringify({
+					nameModel: "openai/gpt-5-mini",
+				}),
+			}),
+			bundledPath: "/pkg/pi-archive.json",
+			userPath: "/agent/extensions/pi-archive.json",
+		});
+
+		expect(config).toEqual({
+			archiveDays: 7,
+			purgeDays: 90,
+			searchRootsOnly: true,
+			nameModel: "openai/gpt-5-mini",
+			nameOnTurn: 3,
+			disabled: { archive: false, purge: false },
+			warnings: [],
+		});
+	});
+
+	it("uses the bundled file when no user file exists", () => {
+		const config = readConfig({
+			readFile: reader({
+				"/pkg/pi-archive.json": JSON.stringify({ archiveDays: 3 }),
+			}),
+			bundledPath: "/pkg/pi-archive.json",
+			userPath: "/agent/extensions/pi-archive.json",
+		});
+		expect(config.archiveDays).toBe(3);
+		expect(config.purgeDays).toBe(DEFAULTS.purgeDays);
+		expect(config.warnings).toEqual([]);
+	});
+
+	it("falls back to DEFAULTS when the bundled file is missing", () => {
+		const config = readConfig({
+			readFile: reader({}),
+			bundledPath: "/pkg/pi-archive.json",
+			userPath: "/agent/extensions/pi-archive.json",
 		});
 		expect(config).toEqual({
 			archiveDays: DEFAULTS.archiveDays,
@@ -325,52 +394,101 @@ describe("readSettingsConfig", () => {
 		});
 	});
 
-	it("falls back to defaults when the file is unparseable", () => {
-		const config = readSettingsConfig({ readFile: () => "{not json" });
+	it("falls back to DEFAULTS when the bundled file is unparseable", () => {
+		const config = readConfig({
+			readFile: reader({ "/pkg/pi-archive.json": "{not json" }),
+			bundledPath: "/pkg/pi-archive.json",
+			userPath: "/agent/extensions/pi-archive.json",
+		});
 		expect(config.archiveDays).toBe(DEFAULTS.archiveDays);
 		expect(config.purgeDays).toBe(DEFAULTS.purgeDays);
-		expect(config.searchRootsOnly).toBe(true);
 		expect(config.warnings).toEqual([]);
 	});
 
-	it("disables and warns on an invalid key instead of using the default", () => {
-		const config = readSettingsConfig({
-			readFile: () => JSON.stringify({ sessionArchivePurgeDays: "x" }),
+	it.each(["{not json", "[1,2]", '"text"'])(
+		"ignores an unusable override (%s) with one warning first",
+		(text) => {
+			const config = readConfig({
+				readFile: reader({
+					"/pkg/pi-archive.json": JSON.stringify({ archiveDays: 5 }),
+					"/agent/extensions/pi-archive.json": text,
+				}),
+				bundledPath: "/pkg/pi-archive.json",
+				userPath: "/agent/extensions/pi-archive.json",
+			});
+			expect(config.archiveDays).toBe(5);
+			expect(config.warnings).toHaveLength(1);
+			expect(config.warnings[0]).toContain("/agent/extensions/pi-archive.json");
+			expect(config.warnings[0]).toContain("bundled defaults are in effect");
+		},
+	);
+
+	it("disables and warns on an invalid key in the override", () => {
+		const config = readConfig({
+			readFile: reader({
+				"/pkg/pi-archive.json": JSON.stringify(BUNDLED),
+				"/agent/extensions/pi-archive.json": JSON.stringify({
+					purgeDays: "x",
+				}),
+			}),
+			bundledPath: "/pkg/pi-archive.json",
+			userPath: "/agent/extensions/pi-archive.json",
 		});
 		expect(config.purgeDays).toBe(0);
 		expect(config.disabled.purge).toBe(true);
 		expect(config.warnings).toHaveLength(1);
-		expect(config.warnings[0]).toContain("sessionArchivePurgeDays");
-		// The valid/absent key still gets its default.
-		expect(config.archiveDays).toBe(DEFAULTS.archiveDays);
+		expect(config.warnings[0]).toContain("purgeDays");
+		expect(config.archiveDays).toBe(BUNDLED.archiveDays);
 	});
 
-	it("ignores a repo-local <cwd>/.pi/settings.json", () => {
+	it("never reads a repo-local file", () => {
 		const cwd = makeTempDir();
 		mkdirSync(join(cwd, ".pi"), { recursive: true });
 		writeFileSync(
 			join(cwd, ".pi", "settings.json"),
-			JSON.stringify({ sessionArchiveDays: 1, sessionArchivePurgeDays: 1 }),
+			JSON.stringify({ archiveDays: 1 }),
+		);
+		writeFileSync(
+			join(cwd, ".pi", "pi-archive.json"),
+			JSON.stringify({ archiveDays: 1 }),
 		);
 
-		const readFile = vi.fn((path: string) => {
-			if (path !== GLOBAL_SETTINGS) throw new Error(`unexpected read: ${path}`);
-			return JSON.stringify({
-				sessionArchiveDays: 30,
-				sessionArchivePurgeDays: 60,
-			});
-		});
+		const bundledPath = join(tmpdir(), "no-such-pkg", "pi-archive.json");
+		const userPath = join(tmpdir(), "no-such-agent", "pi-archive.json");
+		const readFile = reader({});
 
 		const originalCwd = process.cwd();
 		process.chdir(cwd);
 		try {
-			const config = readSettingsConfig({ readFile });
-			expect(config.archiveDays).toBe(30);
-			expect(config.purgeDays).toBe(60);
-			expect(readFile).toHaveBeenCalledTimes(1);
-			expect(readFile).toHaveBeenCalledWith(GLOBAL_SETTINGS);
+			readConfig({ readFile, bundledPath, userPath });
+			expect(readFile.mock.calls.map(([path]) => path)).toEqual([
+				bundledPath,
+				userPath,
+			]);
 		} finally {
 			process.chdir(originalCwd);
 		}
+	});
+
+	it("resolves the production paths from the package root and the agent dir", () => {
+		expect(BUNDLED_CONFIG_PATH).toBe(
+			join(dirname(fileURLToPath(import.meta.url)), "..", "pi-archive.json"),
+		);
+		expect(userConfigPath()).toBe(
+			join(getAgentDir(), "extensions", "pi-archive.json"),
+		);
+	});
+
+	it("ships a bundled file whose values match DEFAULTS", () => {
+		const shipped: unknown = JSON.parse(
+			readFileSync(BUNDLED_CONFIG_PATH, "utf8"),
+		);
+		expect(shipped).toEqual({
+			archiveDays: DEFAULTS.archiveDays,
+			purgeDays: DEFAULTS.purgeDays,
+			searchRootsOnly: DEFAULTS.searchRootsOnly,
+			nameModel: null,
+			nameOnTurn: DEFAULTS.nameOnTurn,
+		});
 	});
 });

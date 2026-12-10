@@ -282,7 +282,7 @@ describe("runSweep", () => {
 
 		const report = await runSweep(
 			sweepOptions({
-				config: resolveConfig({ sessionArchivePurgeDays: 0 }),
+				config: resolveConfig({ purgeDays: 0 }),
 				deps: { trash },
 			}),
 		);
@@ -299,12 +299,12 @@ describe("runSweep", () => {
 
 		const report = await runSweep(
 			sweepOptions({
-				config: resolveConfig({ sessionArchiveDays: "soon" }),
+				config: resolveConfig({ archiveDays: "soon" }),
 				onWarn: (msg) => warnings.push(msg),
 			}),
 		);
 		expect(warnings.length).toBe(1);
-		expect(warnings[0]).toContain("sessionArchiveDays");
+		expect(warnings[0]).toContain("archiveDays");
 		expect(report.warnings).toEqual(warnings);
 		expect(report.archived).toBe(0);
 		expect(report.skipped).toContain(`disabled: ${root}`);

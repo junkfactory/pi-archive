@@ -1,0 +1,7 @@
+{
+	"archiveDays": 7,
+	"purgeDays": 90,
+	"searchRootsOnly": true,
+	"nameModel": null,
+	"nameOnTurn": 3
+}
