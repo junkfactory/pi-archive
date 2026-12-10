@@ -210,7 +210,7 @@ export default function extension(pi: ExtensionAPI): void {
 	});
 }
 
-/** `/pi-archive`: idle, preload the current scope, then run the picker. */
+/** `/pi-archive`: preload the current scope, then run the picker. */
 async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 	const agentDir = getAgentDir();
 	const sessionDir = ctx.sessionManager.getSessionDir();
@@ -227,7 +227,9 @@ async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 		isLive: async (path) => (await readLive(agentDir)).has(path),
 	});
 
-	await ctx.waitForIdle();
+	// No `waitForIdle`: a command runs mid-run and the picker must appear at once.
+	// A pick mid-run switches like the built-in `/resume`: `switchSession` settles
+	// and persists the active turn before the old session is replaced.
 	// Preload so the first frame is not empty. `actions.load` caches per scope,
 	// so the component's own initial load resolves without another disk pass.
 	await actions.load("current").catch(() => {});

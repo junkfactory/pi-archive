@@ -751,6 +751,10 @@ describe("/pi-archive wiring", () => {
 			},
 		);
 
+		const waitForIdleStub = vi.fn(async () => {
+			options.order.push("idle");
+		});
+
 		const base = {
 			hasUI: true,
 			cwd: "/work/a",
@@ -759,9 +763,7 @@ describe("/pi-archive wiring", () => {
 				getSessionDir: () => currentDir,
 				getSessionFile: () => activeFile,
 			},
-			waitForIdle: async () => {
-				options.order.push("idle");
-			},
+			waitForIdle: waitForIdleStub,
 			switchSession: vi.fn(async (_path: string) => {
 				options.order.push("switch");
 				options.state.afterSwitch = true;
@@ -780,7 +782,7 @@ describe("/pi-archive wiring", () => {
 		return { ctx: proxy, base };
 	}
 
-	it("waits for idle, preloads current, opens the browser, then switches", async () => {
+	it("opens the browser without waiting for idle, then switches", async () => {
 		const command = captureCommand();
 		const file = await addSession(currentDir, "live.jsonl");
 		const order: string[] = [];
@@ -793,7 +795,10 @@ describe("/pi-archive wiring", () => {
 
 		await command.handler("", ctx as never);
 
-		expect(order).toEqual(["idle", "custom", "switch"]);
+		// Only the ordering is modelled here: an idle session would order the same way.
+		// The regression guard is that the picker never waits for a run to settle.
+		expect(order).toEqual(["custom", "switch"]);
+		expect(base.waitForIdle).not.toHaveBeenCalled();
 		expect(base.switchSession).toHaveBeenCalledWith(file);
 		// Inline browser: pi reports the session as blocked on a pick.
 		expect(base.ui.custom.mock.calls[0]?.[1]).toMatchObject({
@@ -816,7 +821,8 @@ describe("/pi-archive wiring", () => {
 
 		await command.handler("", ctx as never);
 
-		expect(order).toEqual(["idle", "custom"]);
+		expect(order).toEqual(["custom"]);
+		expect(base.waitForIdle).not.toHaveBeenCalled();
 		expect(base.switchSession).not.toHaveBeenCalled();
 		expect(state.violations).toEqual([]);
 	});
@@ -843,6 +849,7 @@ describe("/pi-archive wiring", () => {
 			"Cannot restore: target exists",
 			"warning",
 		);
-		expect(order).toEqual(["idle", "custom"]);
+		expect(order).toEqual(["custom"]);
+		expect(base.waitForIdle).not.toHaveBeenCalled();
 	});
 });

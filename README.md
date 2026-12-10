@@ -91,6 +91,10 @@ directories. Restoring puts each file back in the directory it came from.
 `/pi-archive` is its own command — the built-in `/session` and `/resume` commands are untouched and
 unchanged. There is no keyboard shortcut.
 
+A bare `/pi-archive` opens at once, including while a response is streaming; it does not wait for
+the turn to finish. Picking another session then switches the way the built-in `/resume` does: the
+active turn is aborted and persisted before the session is replaced.
+
 A sweep also runs on session start (`reason: "startup"`, interactive runs only). It is silent on
 success; warnings and failures surface as notifications. `/pi-archive sweep` always reports a
 count, e.g. `archived 3 from 2 families, purged 0`.

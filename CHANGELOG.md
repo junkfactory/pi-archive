@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `/pi-archive` opens the picker immediately, including while a run is streaming; picking another
+  session aborts and persists the active turn, like the built-in `/resume`.
 - `/pi-archive name` asks a model for a short session name and applies it like `/name`; the notice
   names the model that produced the title.
 - `nameModel` (a `<provider>/<model>` model reference) names an unnamed session once at
