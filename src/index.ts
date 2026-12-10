@@ -314,7 +314,15 @@ async function generateName(
 				systemPrompt: NAME_SYSTEM_PROMPT,
 				messages: [{ role: "user", content: excerpt, timestamp: Date.now() }],
 			},
-			{ signal, cacheRetention: "none" },
+			// `sessionId` makes pi-ai add OpenCode's required x-opencode-session
+			// routing header; pi's own requests pass the same id. This side request
+			// must not touch the live conversation's server-side continuation state.
+			{
+				signal,
+				cacheRetention: "none",
+				sessionId: ctx.sessionManager.getSessionId(),
+				disableContinuation: true,
+			},
 		)
 		.result();
 	// Provider failures resolve as a message with stopReason "error".
@@ -381,7 +389,7 @@ async function nameNow(
 		if (outcome.kind === "named") {
 			safeNotify(
 				ctx,
-				`pi-archive: named this session "${outcome.name}"`,
+				`pi-archive (${model.provider}/${model.id}): named this session "${outcome.name}"`,
 				"info",
 			);
 			return;

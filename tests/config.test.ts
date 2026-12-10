@@ -243,7 +243,7 @@ describe("resolveConfig().nameModel", () => {
 describe("resolveConfig().nameOnTurn", () => {
 	it("absent yields the default turn with no warning", () => {
 		const config = resolveConfig({});
-		expect(config.nameOnTurn).toBe(5);
+		expect(config.nameOnTurn).toBe(3);
 		expect(config.warnings).toEqual([]);
 	});
 

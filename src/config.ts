@@ -20,7 +20,7 @@ export const DEFAULTS = {
 	archiveDays: 7,
 	purgeDays: 90,
 	searchRootsOnly: true,
-	nameOnTurn: 5,
+	nameOnTurn: 3,
 };
 
 export interface ConfigDeps {

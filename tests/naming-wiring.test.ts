@@ -45,7 +45,7 @@ function makePi() {
 }
 
 /** Registry fake whose `find` echoes the reference back as the model. */
-function registry(streamSimple: () => unknown) {
+function registry(streamSimple: (...args: never[]) => unknown) {
 	return {
 		streamSimple,
 		find: (provider: string, id: string) => ({ provider, id }),
@@ -65,6 +65,7 @@ function fakeCtx(overrides: Record<string, unknown> = {}) {
 		waitForIdle: async () => {},
 		modelRegistry: registry(() => ({ result: async () => OK_REPLY })),
 		sessionManager: {
+			getSessionId: () => "fake-session",
 			getSessionFile: () => undefined,
 			buildSessionProjection: () => ({
 				messages: [{ role: "user", content: "hello", timestamp: 0 }],
@@ -135,7 +136,27 @@ describe("naming wiring", () => {
 		expect(state.name).toBe("Generated title");
 		expect(notes).toHaveLength(1);
 		expect(notes[0]?.[1]).toBe("info");
-		expect(notes[0]?.[0]).toContain("Generated title");
+		expect(notes[0]?.[0]).toBe(
+			'pi-archive (fake/model): named this session "Generated title"',
+		);
+	});
+
+	it("stamps the pi session id on the model request, for OpenCode routing", async () => {
+		const { commands } = await boot({ sessionNameModel: "fake/model" });
+		const streamSimple = vi.fn(
+			(
+				_model: unknown,
+				_context: unknown,
+				_options: { sessionId?: string },
+			) => ({ result: async () => OK_REPLY }),
+		);
+		const ctx = fakeCtx({ modelRegistry: registry(streamSimple) });
+
+		await nameCommand(commands, ctx);
+
+		expect(streamSimple.mock.calls[0]?.[2]).toMatchObject({
+			sessionId: "fake-session",
+		});
 	});
 
 	it("/pi-archive name overwrites an existing session name", async () => {
@@ -166,6 +187,9 @@ describe("naming wiring", () => {
 		await agentSettled(handlers, turnCtx);
 		expect(state.name).toBe("Generated title");
 		expect(notes).toHaveLength(1);
+		expect(notes[0]?.[0]).toBe(
+			'pi-archive (fake/model): named this session "Generated title"',
+		);
 		expect(streamSimple).toHaveBeenCalledTimes(1);
 	});
 
@@ -398,6 +422,7 @@ describe("naming wiring", () => {
 			fakeCtx({
 				modelRegistry: registry(streamSimple),
 				sessionManager: {
+					getSessionId: () => "fake-session",
 					getSessionFile: () => undefined,
 					buildSessionProjection: () => ({
 						messages: [

@@ -29,7 +29,7 @@ All five keys are top-level entries in `~/.pi/agent/settings.json`:
 | `sessionArchiveDays`       | `7`     | Archive a family when every session in it is older than this many days                      |
 | `sessionArchivePurgeDays`  | `90`    | Delete archived sessions older than this many days                                          |
 | `sessionNameModel`         | —       | Model reference (`<provider>/<model>`) that names sessions; unset means no automatic naming |
-| `sessionNameOnTurn`        | `5`     | Agent turn at which an unnamed session is auto-named; `0` disables it                       |
+| `sessionNameOnTurn`        | `3`     | Agent turn at which an unnamed session is auto-named; `0` disables it                       |
 
 - `0` disables that behavior (no archiving / no purging).
 - A negative or non-numeric value also disables the behavior and reports a warning instead of
@@ -46,7 +46,7 @@ All five keys are top-level entries in `~/.pi/agent/settings.json`:
 `<provider>/<model>` is ignored with a warning, and automatic naming stays off. The key is
 opt-in: with it unset, pi-archive never calls a model on its own, and `/pi-archive name` uses the
 session's own model. Automatic naming waits for the configured turn (`sessionNameOnTurn`, default
-5) of an unnamed session, tries once, and never replaces an existing name. `sessionNameOnTurn`
+3) of an unnamed session, tries once, and never replaces an existing name. `sessionNameOnTurn`
 counts completed turns; an aborted run does not count. The attempt is spent at that turn, so a
 name cleared afterwards is not generated again. A session whose name was cleared counts as
 unnamed.
@@ -86,11 +86,13 @@ A sweep also runs on session start (`reason: "startup"`, interactive runs only).
 success; warnings and failures surface as notifications. `/pi-archive sweep` always reports a
 count, e.g. `archived 3 from 2 families, purged 0`.
 
-`/pi-archive name` waits for the stream to finish, overwrites an existing name, and reports the name
-it set or one warning on failure. With `sessionNameModel` set, an unnamed session is named once
-automatically, at the `sessionNameOnTurn` turn (default 5), and reports that name
-with a single info notice; failures stay silent. `/name` is untouched, and pi-archive adds no notice of its own for it because the built-in
-command already prints one.
+`/pi-archive name` waits for the stream to finish, overwrites an existing name, and reports what it
+set or one warning on failure. The notice names the model that wrote the title, e.g.
+`pi-archive (opencode-go/hy4-flash): named this session "Refactor the picker"`. With
+`sessionNameModel` set, an unnamed session is named once automatically, at the
+`sessionNameOnTurn` turn (default 3), with the same notice; failures stay silent. `/name` is
+untouched, and pi-archive adds no notice of its own for it because the built-in command already
+prints one.
 
 ### Picker keys
 
