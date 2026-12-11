@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.6.0]
+
+- `userPrompt` (an optional string) adds an instruction to the session-naming prompt. It joins the
+  prompt's opening paragraph, and the untrusted-data rules now start their own paragraph below it, so
+  those rules keep applying. Applies to automatic naming and `/pi-archive name`. Unset by default.
+- The default naming prompt separates its opening sentence from the untrusted-data rules with a blank
+  line, so the two instruction blocks read as separate paragraphs.
+
 ## [0.5.0]
 
 - Deleting a session now confirms with `Enter` and cancels with `Esc` or `ctrl+c`, matching pi's

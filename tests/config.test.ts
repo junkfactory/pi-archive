@@ -290,6 +290,46 @@ describe("resolveConfig().nameOnTurn", () => {
 	});
 });
 
+describe("resolveConfig().userPrompt", () => {
+	it.each([undefined, null, "", "   "])(
+		"absent, %j, or blank yields no prompt and no warning",
+		(value) => {
+			const config = resolveConfig({ userPrompt: value });
+			expect(config.userPrompt).toBeUndefined();
+			expect(config.warnings).toEqual([]);
+		},
+	);
+
+	it("keeps the trimmed instruction", () => {
+		const config = resolveConfig({ userPrompt: "  Use lowercase titles  " });
+		expect(config.userPrompt).toBe("Use lowercase titles");
+		expect(config.warnings).toEqual([]);
+	});
+
+	it.each([7, true, {}, []])(
+		"invalid %j yields no prompt and exactly one warning",
+		(value) => {
+			const config = resolveConfig({ userPrompt: value });
+			expect(config.userPrompt).toBeUndefined();
+			expect(config.warnings).toHaveLength(1);
+			expect(config.warnings[0]).toContain("userPrompt");
+		},
+	);
+
+	it("an invalid userPrompt leaves the other fields unaffected", () => {
+		const settings = {
+			nameModel: "openai/gpt-5-mini",
+			archiveDays: 3,
+			purgeDays: 10,
+		};
+		const clean = resolveConfig(settings);
+		const bad = resolveConfig({ ...settings, userPrompt: 7 });
+		expect(bad.nameModel).toBe(clean.nameModel);
+		expect(bad.archiveDays).toBe(clean.archiveDays);
+		expect(bad.purgeDays).toBe(clean.purgeDays);
+	});
+});
+
 describe("readConfig", () => {
 	const tempDirs: string[] = [];
 
@@ -489,6 +529,7 @@ describe("readConfig", () => {
 			searchRootsOnly: DEFAULTS.searchRootsOnly,
 			nameModel: null,
 			nameOnTurn: DEFAULTS.nameOnTurn,
+			userPrompt: null,
 		});
 	});
 });

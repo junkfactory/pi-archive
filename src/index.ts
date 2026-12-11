@@ -25,9 +25,9 @@ import { readConfig } from "./config.js";
 import { readLive, registerLive, unregisterLive } from "./liveness.js";
 import {
 	buildExcerpt,
+	buildSystemPrompt,
 	conversationFor,
 	isNameTurn,
-	NAME_SYSTEM_PROMPT,
 	nameSession,
 } from "./naming.js";
 import { makeActions, selectSession } from "./session-actions.js";
@@ -307,13 +307,14 @@ async function generateName(
 	ctx: ExtensionContext,
 	model: NamingModel,
 	excerpt: string,
+	userPrompt: string | undefined,
 	signal: AbortSignal,
 ): Promise<string> {
 	const message = await ctx.modelRegistry
 		.streamSimple(
 			model,
 			{
-				systemPrompt: NAME_SYSTEM_PROMPT,
+				systemPrompt: buildSystemPrompt(userPrompt),
 				messages: [{ role: "user", content: excerpt, timestamp: Date.now() }],
 			},
 			// `sessionId` makes pi-ai add OpenCode's required x-opencode-session
@@ -360,7 +361,8 @@ async function nameNow(
 ): Promise<void> {
 	const quiet = opts.quiet === true;
 	try {
-		const ref = opts.modelRef ?? readConfig().nameModel;
+		const config = readConfig();
+		const ref = opts.modelRef ?? config.nameModel;
 		const model: NamingModel | undefined =
 			ref === undefined
 				? (ctx.model as NamingModel | undefined)
@@ -382,7 +384,8 @@ async function nameNow(
 			excerpt: buildExcerpt(
 				conversationFor(ctx.sessionManager.buildSessionProjection().messages),
 			),
-			generate: (excerpt, signal) => generateName(ctx, model, excerpt, signal),
+			generate: (excerpt, signal) =>
+				generateName(ctx, model, excerpt, config.userPrompt, signal),
 			getCurrentName: () => pi.getSessionName(),
 			overwrite: !quiet,
 			setSessionName: (name) => pi.setSessionName(name),

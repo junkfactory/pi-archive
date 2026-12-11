@@ -181,6 +181,9 @@ PI_CODING_AGENT_DIR=/tmp/pa-agent \
 - [ ] `{ "purgeDays": -1 }` → no purge, warning shown.
 - [ ] An override with only `{ "nameModel": "<provider>/<model>" }` → naming uses it and retention
       stays at the bundled defaults.
+- [ ] `{ "nameModel": "<provider>/<model>", "userPrompt": "Use lowercase titles." }` → the name is
+      lowercase and one `pi-archive (…)` notice appears.
+- [ ] `{ "userPrompt": 7 }` → one `ignoring invalid userPrompt` warning, naming still works.
 - [ ] A malformed override → one `ignoring …` warning, bundled defaults in effect.
 
 ### 7. Cleanup

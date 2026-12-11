@@ -3,5 +3,6 @@
 	"purgeDays": 90,
 	"searchRootsOnly": true,
 	"nameModel": null,
-	"nameOnTurn": 3
+	"nameOnTurn": 3,
+	"userPrompt": null
 }

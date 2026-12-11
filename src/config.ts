@@ -12,6 +12,8 @@ export interface ArchiveConfig {
 	nameModel?: string;
 	/** Turn at which automatic naming fires; 0 disables it. */
 	nameOnTurn: number;
+	/** Extra instruction joined to the naming prompt's opening paragraph; undefined when unset. */
+	userPrompt?: string;
 	disabled: { archive: boolean; purge: boolean };
 	warnings: string[];
 }
@@ -160,11 +162,23 @@ export function resolveConfig(raw: unknown): ArchiveConfig {
 		);
 	}
 
+	let userPrompt: string | undefined;
+	const extra = settings.userPrompt;
+	if (typeof extra === "string") {
+		const trimmed = extra.trim();
+		if (trimmed !== "") userPrompt = trimmed;
+	} else if (extra !== undefined && extra !== null) {
+		warnings.push(
+			`pi-archive: ignoring invalid userPrompt=${describeValue(extra)} (expected a string); the naming prompt stays unchanged`,
+		);
+	}
+
 	return {
 		archiveDays: archive.days,
 		purgeDays: purge.days,
 		searchRootsOnly,
 		nameModel,
+		userPrompt,
 		nameOnTurn: nameTurn.days,
 		disabled: { archive: archive.disabled, purge: purge.disabled },
 		warnings,

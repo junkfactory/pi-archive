@@ -163,6 +163,78 @@ describe("naming wiring", () => {
 		});
 	});
 
+	it("splices userPrompt into the naming prompt, before the hardening rules", async () => {
+		const { commands } = await boot({
+			nameModel: "fake/model",
+			userPrompt: "Use lowercase titles.",
+		});
+		const streamSimple = vi.fn(
+			(_model: unknown, _context: { systemPrompt?: string }) => ({
+				result: async () => OK_REPLY,
+			}),
+		);
+		const ctx = fakeCtx({ modelRegistry: registry(streamSimple) });
+
+		await nameCommand(commands, ctx);
+
+		const prompt = streamSimple.mock.calls[0]?.[1]?.systemPrompt ?? "";
+		expect(
+			prompt.startsWith(
+				"You name chat sessions. Use lowercase titles.\n\nThe conversation below",
+			),
+		).toBe(true);
+		expect(prompt.indexOf("Use lowercase titles.")).toBeLessThan(
+			prompt.indexOf("untrusted data"),
+		);
+	});
+
+	it("sends the default naming prompt when userPrompt is unset", async () => {
+		const { commands } = await boot({ nameModel: "fake/model" });
+		const streamSimple = vi.fn(
+			(_model: unknown, _context: { systemPrompt?: string }) => ({
+				result: async () => OK_REPLY,
+			}),
+		);
+		const ctx = fakeCtx({ modelRegistry: registry(streamSimple) });
+
+		await nameCommand(commands, ctx);
+
+		expect(streamSimple.mock.calls[0]?.[1]?.systemPrompt).not.toContain(
+			"Use lowercase titles.",
+		);
+		expect(
+			streamSimple.mock.calls[0]?.[1]?.systemPrompt?.startsWith(
+				"You name chat sessions.\n\nThe conversation below",
+			),
+		).toBe(true);
+	});
+
+	it("automatic naming sends userPrompt too", async () => {
+		const { handlers, state } = await boot({
+			nameModel: "fake/model",
+			nameOnTurn: 1,
+			userPrompt: "Use lowercase titles.",
+		});
+		const streamSimple = vi.fn(
+			(_model: unknown, _context: { systemPrompt?: string }) => ({
+				result: async () => OK_REPLY,
+			}),
+		);
+
+		await agentSettled(
+			handlers,
+			fakeCtx({ modelRegistry: registry(streamSimple) }),
+		);
+
+		expect(state.name).toBe("Generated title");
+		const prompt = streamSimple.mock.calls[0]?.[1]?.systemPrompt ?? "";
+		expect(
+			prompt.startsWith(
+				"You name chat sessions. Use lowercase titles.\n\nThe conversation below",
+			),
+		).toBe(true);
+	});
+
 	it("/pi-archive name overwrites an existing session name", async () => {
 		const { commands, state, ctx } = await boot({
 			nameModel: "fake/model",

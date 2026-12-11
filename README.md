@@ -39,6 +39,7 @@ you omit keeps its bundled default. An empty `{}` means "all defaults".
 | `searchRootsOnly` | `true`   | Picker search matches root sessions only (`false` includes fork children)                    |
 | `nameModel`       | `null`   | Model reference (`<provider>/<model>`) that names sessions; `null` means no automatic naming |
 | `nameOnTurn`      | `3`      | Agent turn at which an unnamed session is auto-named; `0` disables it                        |
+| `userPrompt`      | `null`   | Extra instruction for the naming prompt; it joins the opening paragraph                      |
 
 - `0` disables that behavior (no archiving / no purging).
 - A negative or non-numeric value also disables the behavior and reports a warning instead of
@@ -59,6 +60,14 @@ session's own model. Automatic naming waits for the configured turn (`nameOnTurn
 counts completed turns; an aborted run does not count. The attempt is spent at that turn, so a
 name cleared afterwards is not generated again. A session whose name was cleared counts as
 unnamed.
+
+`userPrompt` adds your own instruction to the prompt that names a session, for example
+`{ "userPrompt": "Use lowercase titles and keep the ticket id." }`. The text joins the prompt's
+opening paragraph; the rules that treat the conversation as untrusted data start a new paragraph
+below it, so they stay in effect and stay last. No punctuation is added, so a missing trailing
+period does not run into those rules. It applies to both automatic naming and `/pi-archive name`. A
+non-string value is ignored with a warning; an absent, `null`, or blank value leaves the default
+prompt unchanged.
 
 Naming sends a conversation excerpt (user and assistant text, never tool output) to that model's
 provider, which may differ from the provider of the session's chat model.
