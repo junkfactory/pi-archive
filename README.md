@@ -61,6 +61,9 @@ counts completed turns; an aborted run does not count. The attempt is spent at t
 name cleared afterwards is not generated again. A session whose name was cleared counts as
 unnamed.
 
+Changes to `nameModel`, `nameOnTurn`, or `userPrompt` made in the settings dialog apply to automatic
+naming from the next session start; a session already open keeps the values it loaded.
+
 `userPrompt` adds your own instruction to the prompt that names a session, for example
 `{ "userPrompt": "Use lowercase titles and keep the ticket id." }`. The text joins the prompt's
 opening paragraph; the rules that treat the conversation as untrusted data start a new paragraph
@@ -95,7 +98,16 @@ directories. Restoring puts each file back in the directory it came from.
 /pi-archive          # open the picker
 /pi-archive sweep    # sweep now
 /pi-archive name     # ask a model for a short session name and apply it
+/pi-archive settings # edit the six settings in a dialog
 ```
+
+`/pi-archive settings` opens a dialog listing the six settings with their current values; a row
+marked `(override)` differs from the bundled default. Enter on a row cycles its preset values (or
+opens a fuzzy-searchable model list for `nameModel` — opened pre-selected on the current model —
+or a text box for `userPrompt`). Each change is validated and
+written to `~/.pi/agent/extensions/pi-archive.json` at once; a rejected value reverts the row and
+shows a warning. Setting a value back to its bundled default removes the key from the override file.
+Esc closes the dialog. The dialog needs interactive mode; headless runs get a notice instead.
 
 `/pi-archive` is its own command — the built-in `/session` and `/resume` commands are untouched and
 unchanged. There is no keyboard shortcut.

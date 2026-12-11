@@ -109,6 +109,9 @@ describe("pi-archive extension", () => {
 		expect(command.getArgumentCompletions?.("sw")).toEqual([
 			{ value: "sweep", label: "sweep" },
 		]);
+		expect(command.getArgumentCompletions?.("se")).toEqual([
+			{ value: "settings", label: "settings" },
+		]);
 		expect(command.getArgumentCompletions?.("na")).toEqual([
 			{ value: "name", label: "name" },
 		]);

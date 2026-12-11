@@ -220,27 +220,42 @@ export function applyUserOverride(
 	return { merged: { ...base, ...overrides } };
 }
 
-/** One JSON object from `path`; missing or unusable files read as `{}`. */
-function readObject(
-	read: (path: string) => string,
-	path: string,
-): Record<string, unknown> {
+/** One JSON object from JSON text; anything else reads as `{}`. */
+function parseObject(text: string): Record<string, unknown> {
 	try {
-		const parsed: unknown = JSON.parse(read(path));
+		const parsed: unknown = JSON.parse(text);
 		return isPlainRecord(parsed) ? parsed : {};
 	} catch {
 		return {};
 	}
 }
 
+/** One JSON object from `path`; missing or unusable files read as `{}`. */
+function readObject(
+	read: (path: string) => string,
+	path: string,
+): Record<string, unknown> {
+	try {
+		return parseObject(read(path));
+	} catch {
+		return {};
+	}
+}
+
+export interface RawConfig {
+	base: Record<string, unknown>;
+	override: Record<string, unknown>;
+	overridePath: string;
+	merged: Record<string, unknown>;
+	/** Set when the override file exists but is unusable. */
+	warning?: string;
+}
+
 /**
- * Reads the bundled defaults, shallow-merges the optional user override, then
- * resolves and validates. Never throws: a missing or broken file falls back to
- * `DEFAULTS`, and an unusable override becomes a warning. Only the bundled path
- * and `~/.pi/agent/extensions/pi-archive.json` are read — never a repo-local
- * file, so a project cannot change retention for the whole machine.
+ * Bundled defaults and the parsed user override, before resolution. Shares the
+ * read rules of `readConfig`, which is a thin wrapper over this.
  */
-export function readConfig(deps: ConfigDeps = {}): ArchiveConfig {
+export function readRawConfig(deps: ConfigDeps = {}): RawConfig {
 	const read = deps.readFile ?? ((path: string) => readFileSync(path, "utf8"));
 	const userPath = deps.userPath ?? userConfigPath();
 	const base = readObject(read, deps.bundledPath ?? BUNDLED_CONFIG_PATH);
@@ -254,7 +269,20 @@ export function readConfig(deps: ConfigDeps = {}): ArchiveConfig {
 	}
 
 	const { merged, warning } = applyUserOverride(base, overrideText, userPath);
-	const config = resolveConfig(merged);
-	if (warning !== undefined) config.warnings.unshift(warning);
+	const override = overrideText === undefined ? {} : parseObject(overrideText);
+	return { base, override, overridePath: userPath, merged, warning };
+}
+
+/**
+ * Reads the bundled defaults, shallow-merges the optional user override, then
+ * resolves and validates. Never throws: a missing or broken file falls back to
+ * `DEFAULTS`, and an unusable override becomes a warning. Only the bundled path
+ * and `~/.pi/agent/extensions/pi-archive.json` are read — never a repo-local
+ * file, so a project cannot change retention for the whole machine.
+ */
+export function readConfig(deps: ConfigDeps = {}): ArchiveConfig {
+	const raw = readRawConfig(deps);
+	const config = resolveConfig(raw.merged);
+	if (raw.warning !== undefined) config.warnings.unshift(raw.warning);
 	return config;
 }

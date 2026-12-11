@@ -14,6 +14,7 @@ import {
 	BUNDLED_CONFIG_PATH,
 	DEFAULTS,
 	readConfig,
+	readRawConfig,
 	resolveConfig,
 	userConfigPath,
 } from "../src/config.js";
@@ -531,5 +532,54 @@ describe("readConfig", () => {
 			nameOnTurn: DEFAULTS.nameOnTurn,
 			userPrompt: null,
 		});
+	});
+});
+
+describe("readRawConfig", () => {
+	const bundledPath = "/pkg/pi-archive.json";
+	const userPath = "/agent/extensions/pi-archive.json";
+	const BUNDLED = { archiveDays: 7, nameOnTurn: 3 };
+
+	it("returns base, parsed override, and the shallow merge", () => {
+		const raw = readRawConfig({
+			readFile: (path) => {
+				if (path === bundledPath) return JSON.stringify(BUNDLED);
+				if (path === userPath) return JSON.stringify({ archiveDays: 30 });
+				throw new Error("ENOENT");
+			},
+			bundledPath,
+			userPath,
+		});
+		expect(raw.base).toEqual(BUNDLED);
+		expect(raw.override).toEqual({ archiveDays: 30 });
+		expect(raw.overridePath).toBe(userPath);
+		expect(raw.merged).toEqual({ archiveDays: 30, nameOnTurn: 3 });
+		expect(raw.warning).toBeUndefined();
+	});
+
+	it("reads a missing override as {} with no warning", () => {
+		const raw = readRawConfig({
+			readFile: (path) => {
+				if (path === bundledPath) return JSON.stringify(BUNDLED);
+				throw new Error("ENOENT");
+			},
+			bundledPath,
+			userPath,
+		});
+		expect(raw.override).toEqual({});
+		expect(raw.merged).toEqual(BUNDLED);
+		expect(raw.warning).toBeUndefined();
+	});
+
+	it("ignores a non-object override with a warning", () => {
+		const raw = readRawConfig({
+			readFile: (path) =>
+				path === bundledPath ? JSON.stringify(BUNDLED) : "[1, 2]",
+			bundledPath,
+			userPath,
+		});
+		expect(raw.override).toEqual({});
+		expect(raw.merged).toEqual(BUNDLED);
+		expect(raw.warning).toContain(userPath);
 	});
 });

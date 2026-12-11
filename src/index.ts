@@ -31,6 +31,7 @@ import {
 	nameSession,
 } from "./naming.js";
 import { makeActions, selectSession } from "./session-actions.js";
+import { openSettingsDialog } from "./settings-ui.js";
 import { runSweep, type SweepReport } from "./sweep.js";
 
 function errorMessage(err: unknown): string {
@@ -129,9 +130,9 @@ let autoNameModelRef: string | undefined;
 export default function extension(pi: ExtensionAPI): void {
 	pi.registerCommand("pi-archive", {
 		description:
-			"Browse active and archived sessions, sweep old ones, or name this session (pi-archive).",
+			"Browse active and archived sessions, sweep old ones, name this session, or edit settings (pi-archive).",
 		getArgumentCompletions: (prefix) =>
-			["sweep", "name"]
+			["sweep", "settings", "name"]
 				.filter((a) => a.startsWith(prefix))
 				.map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
@@ -144,6 +145,26 @@ export default function extension(pi: ExtensionAPI): void {
 				// A command runs even mid-stream; naming must see the finished turn.
 				await ctx.waitForIdle();
 				await nameNow(pi, ctx);
+				return;
+			}
+			if (sub === "settings") {
+				if (!ctx.hasUI) {
+					safeNotify(
+						ctx,
+						"pi-archive: settings need interactive mode",
+						"warning",
+					);
+					return;
+				}
+				try {
+					await openSettingsDialog(ctx);
+				} catch (err) {
+					safeNotify(
+						ctx,
+						`pi-archive: settings failed: ${errorMessage(err)}`,
+						"warning",
+					);
+				}
 				return;
 			}
 			await openBrowser(ctx);

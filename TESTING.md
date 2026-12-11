@@ -186,7 +186,20 @@ PI_CODING_AGENT_DIR=/tmp/pa-agent \
 - [ ] `{ "userPrompt": 7 }` → one `ignoring invalid userPrompt` warning, naming still works.
 - [ ] A malformed override → one `ignoring …` warning, bundled defaults in effect.
 
-### 7. Cleanup
+### 7. Settings dialog
+
+- [ ] `/pi-archive settings` opens the dialog with six rows and no writes yet.
+- [ ] Cycle `archiveDays` to a preset (e.g. `7`) → `pi-archive.json` in `/tmp/pa-agent` contains `"archiveDays": 7`, and the row shows `(override)`.
+- [ ] Cycle `archiveDays` back to its bundled default → the key is removed from the override file.
+- [ ] With the override holding an invalid value (e.g. `{ "archiveDays": "x" }`), open the dialog → the dialog opens without error and the row shows the stored value; cycling it to a preset writes that preset.
+- [ ] `nameModel` submenu lists `off` first, then `provider/id` models, with no duplicates; the currently set model is pre-selected on open (cursor on it, `off` when unset).
+- [ ] Typing in the `nameModel` submenu filters the list fuzzily (e.g. `fsh` matches `…/gemini-2.5-flash`); a query with no matches shows the no-match line; clearing the query restores the full list with the current model pre-selected.
+- [ ] `userPrompt` submit with an empty prompt clears the key from the override file.
+- [ ] Esc closes the dialog with no writes after opening it and cancelling every submenu.
+- [ ] Headless run (`pi -p` or no UI) of `/pi-archive settings` prints the notice and opens no dialog.
+- [ ] A changed `nameModel`/`nameOnTurn` takes effect for automatic naming only after a new session starts.
+
+### 8. Cleanup
 
 ```bash
 rm -rf /tmp/pa-agent
