@@ -236,6 +236,7 @@ async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 	const agentDir = getAgentDir();
 	const sessionDir = ctx.sessionManager.getSessionDir();
 	const activeSessionFile = ctx.sessionManager.getSessionFile();
+	const config = readConfig();
 	const actions = makeActions({
 		agentDir,
 		cwd: ctx.cwd,
@@ -244,6 +245,7 @@ async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 		// into project dirs, so `listAll` must be called with no argument there.
 		usesDefaultDir: resolve(sessionDir) === resolve(join(agentDir, "sessions")),
 		activeSessionFile,
+		trashCommand: config.trashCommand,
 		listAll: (dir) => SessionManager.listAll(dir),
 		isLive: async (path) => (await readLive(agentDir)).has(path),
 	});
@@ -254,7 +256,6 @@ async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 	// Preload so the first frame is not empty. `actions.load` caches per scope,
 	// so the component's own initial load resolves without another disk pass.
 	await actions.load("current").catch(() => {});
-	const config = readConfig();
 
 	const result = await ctx.ui.custom<BrowserResult>(
 		(tui, theme, keybindings, done) =>

@@ -12,6 +12,8 @@ export interface ArchiveConfig {
 	nameModel?: string;
 	/** Turn at which automatic naming fires; 0 disables it. */
 	nameOnTurn: number;
+	/** Explicit trash command (e.g. `"gio trash"`); undefined = best-effort auto. */
+	trashCommand?: string;
 	/** Extra instruction joined to the naming prompt's opening paragraph; undefined when unset. */
 	userPrompt?: string;
 	disabled: { archive: boolean; purge: boolean };
@@ -173,12 +175,24 @@ export function resolveConfig(raw: unknown): ArchiveConfig {
 		);
 	}
 
+	let trashCommand: string | undefined;
+	const cmd = settings.trashCommand;
+	if (typeof cmd === "string") {
+		const trimmed = cmd.trim();
+		if (trimmed !== "") trashCommand = trimmed;
+	} else if (cmd !== undefined && cmd !== null) {
+		warnings.push(
+			`pi-archive: ignoring invalid trashCommand=${describeValue(cmd)} (expected a string); trash resolution stays automatic`,
+		);
+	}
+
 	return {
 		archiveDays: archive.days,
 		purgeDays: purge.days,
 		searchRootsOnly,
 		nameModel,
 		userPrompt,
+		trashCommand,
 		nameOnTurn: nameTurn.days,
 		disabled: { archive: archive.disabled, purge: purge.disabled },
 		warnings,

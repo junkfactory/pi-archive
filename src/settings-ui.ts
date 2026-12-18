@@ -27,7 +27,8 @@ type Done = (selectedValue?: string) => void;
 
 function displayValue(spec: SettingSpec, value: unknown): string {
 	if (spec.id === "nameModel") return typeof value === "string" ? value : "off";
-	if (spec.id === "userPrompt") return typeof value === "string" ? value : "";
+	if (spec.id === "userPrompt" || spec.id === "trashCommand")
+		return typeof value === "string" ? value : "";
 	return String(value ?? "");
 }
 
@@ -89,7 +90,7 @@ export async function openSettingsDialog(
 		if (item.id === "nameModel") {
 			item.submenu = (current, done) => modelPicker(ctx, current, done);
 		}
-		if (item.id === "userPrompt") {
+		if (item.id === "userPrompt" || item.id === "trashCommand") {
 			item.submenu = (current, done) => promptEditor(current, done);
 		}
 	}
@@ -215,7 +216,7 @@ function modelPicker(ctx: ExtensionContext, current: string, done: Done) {
 	};
 }
 
-/** Submenu for `userPrompt`: an empty submit clears the key. */
+/** Submenu for the free-text rows (`userPrompt`, `trashCommand`): an empty submit clears the key. */
 function promptEditor(current: string, done: Done) {
 	const input = new Input();
 	input.setValue(current);

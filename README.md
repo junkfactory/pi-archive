@@ -187,10 +187,17 @@ Sessions and their forks are treated as one unit:
 
 ## Purge
 
-Archived files older than `purgeDays` are deleted with `trash` (macOS
-`/usr/bin/trash`). Unattended purge **never** falls back to `unlink`: if `trash` is missing or
-fails, the whole purge phase is skipped with one warning and every file is left in place.
-Manual deletion in the picker (`ctrl+d`) is interactive and may fall back to `unlink`. It deletes
+Archived files older than `purgeDays` are deleted by a trash command, resolved best-effort for
+the OS: `trash` first (macOS `/usr/bin/trash`, `trash-cli` on Linux), then `gio trash` (glib,
+present on most Linux desktops). Set `trashCommand` in `pi-archive.json` to pin one — the value
+is split on whitespace, so `"gio trash"` works without a wrapper script. A configured command is
+used exclusively: when its binary is missing, purge is skipped with one warning naming the value
+instead of silently falling back. Unattended purge **never** falls back to `unlink`: when no
+trash command can be spawned, the whole purge phase is skipped with one warning and every file is
+left in place.
+Manual deletion in the picker (`ctrl+d`) is interactive and may fall back to `unlink` — but only
+through the automatic chain: a pinned `trashCommand` that cannot spawn refuses the deletion with
+an error naming the value. It deletes
 one subtree at a time (the row plus its forks), and refuses outright when that subtree contains the
 session you have open.
 

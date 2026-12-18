@@ -26,6 +26,27 @@ describe("settingItems", () => {
 	});
 });
 
+describe("trashCommand row", () => {
+	it("is a free-text prompt row whose description names the auto chain", () => {
+		const spec = settingSpecs({}).find((s) => s.id === "trashCommand");
+		expect(spec?.kind).toBe("prompt");
+		expect(spec?.description).toMatch(/auto \(trash, then gio trash\)/);
+	});
+
+	it("displays the configured value and blanks when automatic", () => {
+		const specs = settingSpecs(base);
+		const merged = { ...base, trashCommand: "gio trash" };
+		const items = settingItems(specs, merged, { trashCommand: "gio trash" });
+		const item = items.find((i) => i.id === "trashCommand");
+		expect(item?.currentValue).toBe("gio trash");
+		expect(item?.description).toMatch(/ \(override\)$/);
+		const automatic = settingItems(specs, base, {}).find(
+			(i) => i.id === "trashCommand",
+		);
+		expect(automatic?.currentValue).toBe("");
+	});
+});
+
 describe("modelOptions", () => {
 	it("lists off first and dedups provider/id", () => {
 		const opts = modelOptions([

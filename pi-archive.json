@@ -4,5 +4,6 @@
 	"searchRootsOnly": true,
 	"nameModel": null,
 	"nameOnTurn": 3,
-	"userPrompt": null
+	"userPrompt": null,
+	"trashCommand": null
 }

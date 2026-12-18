@@ -114,6 +114,31 @@ const ROWS: Row[] = [
 	},
 ];
 
+describe("trashCommand", () => {
+	it("absent, null, and blank stay automatic", () => {
+		expect(resolveConfig({}).trashCommand).toBeUndefined();
+		expect(resolveConfig({ trashCommand: null }).trashCommand).toBeUndefined();
+		expect(resolveConfig({ trashCommand: "   " }).trashCommand).toBeUndefined();
+		expect(resolveConfig({ trashCommand: "   " }).warnings).toEqual([]);
+	});
+
+	it("keeps a trimmed non-empty string", () => {
+		expect(resolveConfig({ trashCommand: "gio trash" }).trashCommand).toBe(
+			"gio trash",
+		);
+		expect(resolveConfig({ trashCommand: " trash " }).trashCommand).toBe(
+			"trash",
+		);
+	});
+
+	it.each([42, true, [], {}])("ignores invalid %s with a warning", (value) => {
+		const config = resolveConfig({ trashCommand: value });
+		expect(config.trashCommand).toBeUndefined();
+		expect(config.warnings).toHaveLength(1);
+		expect(config.warnings[0]).toContain("trashCommand");
+	});
+});
+
 function rawWith(key: string, row: Row): Record<string, unknown> {
 	return row.present ? { [key]: row.value } : {};
 }
@@ -531,6 +556,7 @@ describe("readConfig", () => {
 			nameModel: null,
 			nameOnTurn: DEFAULTS.nameOnTurn,
 			userPrompt: null,
+			trashCommand: null,
 		});
 	});
 });

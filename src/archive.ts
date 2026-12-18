@@ -59,14 +59,27 @@ function isEnoent(err: unknown): boolean {
 }
 
 /**
- * `trash <abs path>` exits 0; `trash -- <abs path>` exits 5 even though it
- * trashed the file (F10). The `--` guard is therefore only for flag-looking
- * paths, and exit 0 is not the only success signal.
+ * Whitespace split of a configured command line: the first token is the
+ * binary, the rest are fixed arguments placed before the file path — so
+ * `"gio trash"` works without a wrapper script.
  */
-function runTrash(path: string): Promise<TrashOutcome> {
+export function parseTrashCommand(
+	cmd: string,
+): { file: string; args: string[] } | undefined {
+	const [file, ...args] = cmd.trim().split(/\s+/).filter(Boolean);
+	if (file === undefined) return undefined;
+	return { file, args };
+}
+
+/**
+ * One spawn. Success is exit 0 *or* the file being gone (F10: `trash --`
+ * exits 5 even though it trashed the file). A nonzero exit resolves; only a
+ * spawn failure — binary not on PATH — rejects, which is what drives the
+ * fallback chain.
+ */
+function spawnTrash(file: string, args: string[]): Promise<TrashOutcome> {
 	return new Promise((resolve, reject) => {
-		const args = path.startsWith("-") ? ["--", path] : [path];
-		execFile("trash", args, (error) => {
+		execFile(file, args, (error) => {
 			if (!error) {
 				resolve({ ok: true, exitCode: 0 });
 				return;
@@ -81,13 +94,52 @@ function runTrash(path: string): Promise<TrashOutcome> {
 	});
 }
 
-function resolveDeps(deps: ArchiveDeps = {}): ResolvedDeps {
+/**
+ * Best-effort trash backend. A configured `trashCommand` is used exclusively
+ * (an explicit override never silently falls back); otherwise the chain is
+ * `trash` (macOS `/usr/bin/trash`, `trash-cli`) then `gio trash` (glib). The
+ * first candidate that actually spawns wins; if none spawns the last spawn
+ * error propagates and the caller decides (warning + skip, never `unlink`).
+ */
+export function makeTrashRunner(
+	trashCommand?: string,
+): (path: string) => Promise<TrashOutcome> {
+	const configured =
+		trashCommand === undefined ? undefined : parseTrashCommand(trashCommand);
+	const candidates = configured
+		? [configured]
+		: [
+				{ file: "trash", args: [] },
+				{ file: "gio", args: ["trash"] },
+			];
+	return async (path) => {
+		let lastError: unknown;
+		for (const { file, args } of candidates) {
+			const fullArgs = path.startsWith("-")
+				? [...args, "--", path]
+				: [...args, path];
+			try {
+				return await spawnTrash(file, fullArgs);
+			} catch (err) {
+				lastError = err;
+			}
+		}
+		throw lastError;
+	};
+}
+
+function resolveDeps(
+	deps: ArchiveDeps = {},
+	trashCommand?: string,
+): ResolvedDeps {
 	return {
 		rename: deps.rename ?? rename,
 		link: deps.link ?? link,
 		unlink: deps.unlink ?? unlink,
 		utimes: deps.utimes ?? utimes,
-		trash: deps.trash ?? runTrash,
+		// An injected `trash` dep wins over the configured command: tests pin
+		// behavior without depending on any binary being on PATH.
+		trash: deps.trash ?? makeTrashRunner(trashCommand),
 	};
 }
 
@@ -311,6 +363,7 @@ export async function purgeArchived(
 	opts: {
 		activeSessionFile?: string;
 		deps?: ArchiveDeps;
+		trashCommand?: string;
 		isProtectedArchived?: (p: string) => boolean;
 	} = {},
 ): Promise<{
@@ -331,7 +384,13 @@ export async function purgeArchived(
 		return result;
 	}
 
-	const d = resolveDeps(opts.deps);
+	const d = resolveDeps(opts.deps, opts.trashCommand);
+	// A blank configured command behaves like unset (auto): the parsed form
+	// decides both exclusivity and the skip-warning wording.
+	const configuredTrash =
+		opts.trashCommand === undefined
+			? undefined
+			: parseTrashCommand(opts.trashCommand);
 	const cutoff = now - purgeDays * DAY_MS;
 	const activeKey = opts.activeSessionFile
 		? canonicalize(opts.activeSessionFile)
@@ -394,8 +453,11 @@ export async function purgeArchived(
 			outcome = await d.trash(candidate.path);
 		} catch (err) {
 			if (isEnoent(err)) {
+				// One warning, not one per file: nothing was deleted either way.
 				result.warnings.push(
-					"trash unavailable: purge phase skipped, nothing was deleted",
+					configuredTrash === undefined
+						? "trash unavailable: purge phase skipped, nothing was deleted"
+						: `trashCommand ${JSON.stringify(opts.trashCommand)} not found: purge phase skipped, nothing was deleted`,
 				);
 				return result;
 			}
@@ -489,8 +551,13 @@ export async function unarchive(
 export async function deleteSessionFile(
 	path: string,
 	deps: ArchiveDeps = {},
+	trashCommand?: string,
 ): Promise<{ ok: boolean; method: "trash" | "delete"; error?: string }> {
-	const d = resolveDeps(deps);
+	const d = resolveDeps(deps, trashCommand);
+	// A pinned command that cannot spawn refuses instead of unlinking; only
+	// the auto-resolved backend gets the interactive unlink fallback.
+	const configuredTrash =
+		trashCommand === undefined ? undefined : parseTrashCommand(trashCommand);
 	try {
 		const outcome = await d.trash(path);
 		if (outcome.ok || outcome.exitCode === 0 || !(await pathExists(path))) {
@@ -504,6 +571,13 @@ export async function deleteSessionFile(
 	} catch (err) {
 		if (!isEnoent(err)) {
 			return { ok: false, method: "trash", error: errorMessage(err) };
+		}
+		if (configuredTrash !== undefined) {
+			return {
+				ok: false,
+				method: "trash",
+				error: `trashCommand ${JSON.stringify(trashCommand)} not found`,
+			};
 		}
 	}
 

@@ -16,6 +16,8 @@ import {
 	applyMoves,
 	applyPlans,
 	deleteSessionFile,
+	makeTrashRunner,
+	parseTrashCommand,
 	purgeArchived,
 	stampNow,
 	toArchivePath,
@@ -446,8 +448,58 @@ describe("purgeArchived", () => {
 		const result = await purgeArchived([project], 5, NOW, { deps });
 
 		expect(result.purged).toBe(0);
-		expect(result.warnings.length).toBeGreaterThan(0);
+		expect(result.warnings).toEqual([
+			"trash unavailable: purge phase skipped, nothing was deleted",
+		]);
 		expect(unlinked).toEqual([]);
+		expect(await exists(archived)).toBe(true);
+	});
+
+	it("names the configured trashCommand in the skip warning", async () => {
+		const archived = await addFile(
+			join(project, "archive"),
+			"a.jsonl",
+			NOW - 10 * DAY,
+		);
+		const deps: ArchiveDeps = {
+			trash: async () => {
+				throw enoentError();
+			},
+		};
+
+		const result = await purgeArchived([project], 5, NOW, {
+			deps,
+			trashCommand: "gio trash",
+		});
+
+		expect(result.purged).toBe(0);
+		expect(result.warnings).toEqual([
+			'trashCommand "gio trash" not found: purge phase skipped, nothing was deleted',
+		]);
+		expect(await exists(archived)).toBe(true);
+	});
+
+	it("treats a blank trashCommand as the automatic chain in the warning", async () => {
+		const archived = await addFile(
+			join(project, "archive"),
+			"a.jsonl",
+			NOW - 10 * DAY,
+		);
+		const deps: ArchiveDeps = {
+			trash: async () => {
+				throw enoentError();
+			},
+		};
+
+		const result = await purgeArchived([project], 5, NOW, {
+			deps,
+			trashCommand: "   ",
+		});
+
+		expect(result.purged).toBe(0);
+		expect(result.warnings).toEqual([
+			"trash unavailable: purge phase skipped, nothing was deleted",
+		]);
 		expect(await exists(archived)).toBe(true);
 	});
 
@@ -468,6 +520,109 @@ describe("purgeArchived", () => {
 
 		expect(result.purged).toBe(1);
 		expect(await exists(archived)).toBe(false);
+	});
+});
+
+describe("parseTrashCommand", () => {
+	it("splits binary and fixed args, tolerating extra whitespace", () => {
+		expect(parseTrashCommand("gio trash")).toEqual({
+			file: "gio",
+			args: ["trash"],
+		});
+		expect(parseTrashCommand("  my-trash  --flag ")).toEqual({
+			file: "my-trash",
+			args: ["--flag"],
+		});
+	});
+
+	it("is undefined for a blank line", () => {
+		expect(parseTrashCommand("   ")).toBeUndefined();
+	});
+});
+
+describe("makeTrashRunner", () => {
+	let root: string;
+	let stubDir: string;
+	let savedPath: string | undefined;
+
+	beforeEach(async () => {
+		root = await mkdtemp(join(tmpdir(), "pi-archive-trash-"));
+		stubDir = join(root, "bin");
+		await mkdir(stubDir);
+		savedPath = process.env.PATH;
+	});
+
+	afterEach(async () => {
+		if (savedPath === undefined) delete process.env.PATH;
+		else process.env.PATH = savedPath;
+		await rm(root, { recursive: true, force: true });
+	});
+
+	/** PATH stub: logs its arguments to a marker file, exits 0. */
+	async function stub(name: string, marker: string): Promise<void> {
+		await writeFile(
+			join(stubDir, name),
+			`#!/bin/sh\necho "$@" > ${join(root, marker)}\n`,
+			{ mode: 0o755 },
+		);
+	}
+
+	async function marker(name: string): Promise<string> {
+		return (await readFile(join(root, name), "utf8")).trim();
+	}
+
+	it("uses trash when it spawns", async () => {
+		await stub("trash", "trash-marker");
+		await stub("gio", "gio-marker");
+		process.env.PATH = `${stubDir}:${savedPath ?? ""}`;
+
+		const outcome = await makeTrashRunner()("/sessions/f.jsonl");
+
+		expect(outcome).toEqual({ ok: true, exitCode: 0 });
+		expect(await marker("trash-marker")).toBe("/sessions/f.jsonl");
+		expect(await exists(join(root, "gio-marker"))).toBe(false);
+	});
+
+	it("falls back to gio trash when trash is absent", async () => {
+		await stub("gio", "gio-marker");
+		process.env.PATH = stubDir;
+
+		const outcome = await makeTrashRunner()("/sessions/f.jsonl");
+
+		expect(outcome).toEqual({ ok: true, exitCode: 0 });
+		expect(await marker("gio-marker")).toBe("trash /sessions/f.jsonl");
+	});
+
+	it("rejects when no candidate is on PATH", async () => {
+		process.env.PATH = stubDir;
+		await expect(makeTrashRunner()("/sessions/f.jsonl")).rejects.toThrow();
+	});
+
+	it("runs a configured command with fixed args before the path", async () => {
+		await stub("mytrash", "cmd-marker");
+		process.env.PATH = stubDir;
+
+		const outcome =
+			await makeTrashRunner("mytrash --silent")("/sessions/f.jsonl");
+
+		expect(outcome).toEqual({ ok: true, exitCode: 0 });
+		expect(await marker("cmd-marker")).toBe("--silent /sessions/f.jsonl");
+	});
+
+	it("rejects when the configured command is missing", async () => {
+		process.env.PATH = stubDir;
+		await expect(
+			makeTrashRunner("missing-bin")("/sessions/f.jsonl"),
+		).rejects.toThrow();
+	});
+
+	it("guards flag-looking paths with --", async () => {
+		await stub("trash", "flag-marker");
+		process.env.PATH = stubDir;
+
+		await makeTrashRunner()("-sessions/f.jsonl");
+
+		expect(await marker("flag-marker")).toBe("-- -sessions/f.jsonl");
 	});
 });
 
@@ -512,5 +667,43 @@ describe("deleteSessionFile", () => {
 		});
 		expect(result).toEqual({ ok: true, method: "delete" });
 		expect(await exists(path)).toBe(false);
+	});
+
+	it("refuses instead of unlinking when a configured command is missing", async () => {
+		const path = await addFile(join(root, "p"), "a.jsonl", NOW);
+		const unlinked: string[] = [];
+		const result = await deleteSessionFile(
+			path,
+			{
+				trash: async () => {
+					throw enoentError();
+				},
+				unlink: async (p) => {
+					unlinked.push(String(p));
+				},
+			},
+			"gio trash",
+		);
+		expect(result).toEqual({
+			ok: false,
+			method: "trash",
+			error: 'trashCommand "gio trash" not found',
+		});
+		expect(unlinked).toEqual([]);
+		expect(await exists(path)).toBe(true);
+	});
+
+	it("keeps the unlink fallback for a blank configured command", async () => {
+		const path = await addFile(join(root, "p"), "a.jsonl", NOW);
+		const result = await deleteSessionFile(
+			path,
+			{
+				trash: async () => {
+					throw enoentError();
+				},
+			},
+			"   ",
+		);
+		expect(result).toEqual({ ok: true, method: "delete" });
 	});
 });

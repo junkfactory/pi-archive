@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Trash deletion now resolves its backend best-effort: `trash` first (macOS `/usr/bin/trash`,
+  `trash-cli`), then `gio trash` (glib). A machine without the first still purges instead of
+  skipping with `trash unavailable`.
+- New `trashCommand` config option (`pi-archive.json`, also in `/pi-archive settings`): a pinned
+  command line for deleting purged files, split on whitespace so `"gio trash"` works without a
+  wrapper script. A configured command is used exclusively — if its binary is missing, purge is
+  skipped with one warning naming the value; unset, the automatic chain applies. A pinned
+  command also refuses interactive `ctrl+d` deletion when its binary is missing, instead of the
+  `unlink` fallback only the automatic chain gets.
+
 ## [0.6.0]
 
 - `userPrompt` (an optional string) adds an instruction to the session-naming prompt. It joins the

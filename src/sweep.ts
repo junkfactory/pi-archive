@@ -148,6 +148,7 @@ export async function runSweep(opts: SweepOptions): Promise<SweepReport> {
 	const purged = await purgeArchived(purgeDirs, opts.config.purgeDays, now, {
 		activeSessionFile: opts.activeSessionFile,
 		deps: opts.deps,
+		trashCommand: opts.config.trashCommand,
 		isProtectedArchived,
 	});
 	report.purged += purged.purged;

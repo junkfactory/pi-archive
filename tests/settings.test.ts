@@ -72,4 +72,11 @@ describe("applySetting", () => {
 		expect(readOverride()).toEqual({});
 		expect(applySetting("nameModel", "bogus", deps).ok).toBe(false);
 	});
+
+	it("writes trashCommand and clears it back to automatic with an empty value", () => {
+		expect(applySetting("trashCommand", "gio trash", deps).ok).toBe(true);
+		expect(readOverride()).toEqual({ trashCommand: "gio trash" });
+		expect(applySetting("trashCommand", "", deps).ok).toBe(true);
+		expect(readOverride()).toEqual({});
+	});
 });

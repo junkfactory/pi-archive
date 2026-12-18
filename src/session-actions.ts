@@ -36,6 +36,8 @@ export interface SessionActionDeps {
 	 */
 	listAll: (dir?: string) => Promise<SessionInfo[]>;
 	archiveDeps?: ArchiveDeps;
+	/** Explicit trash command; undefined = best-effort auto resolution. */
+	trashCommand?: string;
 	isLive: (path: string) => Promise<boolean>;
 }
 
@@ -202,7 +204,11 @@ export function makeActions(d: SessionActionDeps): SessionActions {
 		const paths: string[] = [];
 		let method: string | undefined;
 		for (const member of members) {
-			const result = await deleteSessionFile(member, d.archiveDeps);
+			const result = await deleteSessionFile(
+				member,
+				d.archiveDeps,
+				d.trashCommand,
+			);
 			if (!result.ok) {
 				// Trash is not transactional: report what is already gone so the
 				// picker can drop those rows instead of claiming all survived.

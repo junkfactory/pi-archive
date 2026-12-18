@@ -132,25 +132,31 @@ f=$(find /tmp/pa-agent/sessions -path '*/archive/*.jsonl' | head -1)
 touch -t 202001010000 "$f" && ls -l "$f"
 ```
 
-Then run a sweep with `trash` **absent** from `PATH`. The extension calls `trash` by name, so a
-`PATH` without it reproduces the real missing-binary case (no test seam):
+Then run a sweep with `trash` **and** `gio` **absent** from `PATH`. The extension tries `trash`
+first and falls back to `gio trash`, so a `PATH` without both reproduces the no-backend case (no
+test seam):
 
 ```bash
 mkdir -p /tmp/pa-path
 for d in /bin /usr/bin /usr/local/bin /opt/homebrew/bin; do
   for f in "$d"/*; do
     b=$(basename "$f")
-    [ "$b" = trash ] || [ -e "/tmp/pa-path/$b" ] || ln -s "$f" "/tmp/pa-path/$b"
+    [ "$b" = trash ] || [ "$b" = gio ] || [ -e "/tmp/pa-path/$b" ] || ln -s "$f" "/tmp/pa-path/$b"
   done
 done
-env PATH=/tmp/pa-path sh -c 'command -v trash || echo "no trash on PATH"'
+env PATH=/tmp/pa-path sh -c 'command -v trash gio || echo "no trash backend on PATH"'
 PI_CODING_AGENT_DIR=/tmp/pa-agent PATH=/tmp/pa-path \
   pi --extension ./extensions/index.ts
 ```
 
-- [ ] The pre-flight check prints `no trash on PATH`, confirming the setup.
+- [ ] The pre-flight check prints `no trash backend on PATH`, confirming the setup.
 - [ ] `/pi-archive sweep` purges **0** files, emits one `trash unavailable` warning, and the
       backdated file is still on disk.
+- [ ] Restore `gio` only (drop the `gio` exclusion, rerun the link loop): `/pi-archive sweep`
+      purges the backdated file via `gio trash` — no warning, file gone.
+- [ ] With a `PATH` that has neither binary, set `"trashCommand": "does-not-exist"` in the override:
+      the warning names the value (`trashCommand "does-not-exist" not found …`) and nothing is
+      deleted.
 - [ ] Re-run with the normal `PATH`: startup or `/pi-archive sweep` purges the backdated archived
       file and `trash` holds it (unattended purge never calls `unlink`).
 - [ ] A **split** family is left alone: a family with one member still in a project dir is reported

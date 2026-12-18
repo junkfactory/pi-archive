@@ -8,7 +8,8 @@ export type SettingKey =
 	| "searchRootsOnly"
 	| "nameModel"
 	| "nameOnTurn"
-	| "userPrompt";
+	| "userPrompt"
+	| "trashCommand";
 
 export interface SettingSpec {
 	id: SettingKey;
@@ -73,6 +74,12 @@ export function settingSpecs(base: Record<string, unknown>): SettingSpec[] {
 			kind: "prompt",
 			description: `Extra instruction for the naming prompt; empty clears; ${dflt("userPrompt")}`,
 		},
+		{
+			id: "trashCommand",
+			label: "Trash command",
+			kind: "prompt",
+			description: `Command that trashes purged files; empty = auto (trash, then gio trash); ${dflt("trashCommand")}`,
+		},
 	];
 }
 
@@ -102,6 +109,9 @@ function parseValue(
 			// "off" clears the key; provider/id shape is checked by resolveConfig.
 			return { value: text === "off" ? undefined : text };
 		case "userPrompt":
+			return { value: text === "" ? undefined : text };
+		case "trashCommand":
+			// "" clears the key; shape is checked by resolveConfig.
 			return { value: text === "" ? undefined : text };
 	}
 }
