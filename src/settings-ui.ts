@@ -55,12 +55,37 @@ export function settingItems(
 	});
 }
 
-/** `off` first, then each distinct `provider/id` once. */
+/**
+ * `off` first, then each distinct `provider/id` once. A row shows the model's
+ * `label` when set; duplicate refs keep the lowest-rank entry's label.
+ */
 export function modelOptions(
-	models: { provider: string; id: string }[],
+	models: {
+		provider: string;
+		id: string;
+		label?: string;
+		rank?: number;
+	}[],
 ): SelectItem[] {
-	const refs = new Set(models.map((m) => `${m.provider}/${m.id}`));
-	return ["off", ...refs].map((value) => ({ value, label: value }));
+	const byRef = new Map<
+		string,
+		{ provider: string; id: string; label?: string; rank?: number }
+	>();
+	for (const model of models) {
+		const ref = `${model.provider}/${model.id}`;
+		const current = byRef.get(ref);
+		const rank = model.rank ?? Number.MAX_SAFE_INTEGER;
+		const currentRank = current?.rank ?? Number.MAX_SAFE_INTEGER;
+		if (current === undefined || rank < currentRank) byRef.set(ref, model);
+	}
+	const rows: SelectItem[] = [{ value: "off", label: "off" }];
+	for (const [value, model] of byRef) {
+		rows.push({
+			value,
+			label: model.label ? `${value} — ${model.label}` : value,
+		});
+	}
+	return rows;
 }
 
 /** A notify on a stale ctx throws; the dialog must not. */

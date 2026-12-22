@@ -9,7 +9,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionInfo } from "@earendil-works/pi-coding-agent";
+import {
+	type SessionInfo,
+	SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArchiveDeps } from "../src/archive.js";
 import { SessionBrowser } from "../src/browser.js";
@@ -727,6 +730,7 @@ describe("/pi-archive wiring", () => {
 		state: CtxState;
 	}) {
 		const notify = vi.fn();
+		let capturedLoadScope: ((scope: "all") => Promise<unknown>) | undefined;
 		const custom = vi.fn(
 			async (
 				factory: (...args: never[]) => unknown,
@@ -747,6 +751,12 @@ describe("/pi-archive wiring", () => {
 					() => ({ kind: "close" }) as BrowserResult,
 				);
 				expect(component).toBeInstanceOf(SessionBrowser);
+				const deps = (
+					component as unknown as {
+						deps: { loadScope: (scope: "all") => Promise<unknown> };
+					}
+				).deps;
+				capturedLoadScope = deps.loadScope;
 				return options.result;
 			},
 		);
@@ -779,7 +789,11 @@ describe("/pi-archive wiring", () => {
 				return Reflect.get(target, prop, receiver);
 			},
 		});
-		return { ctx: proxy, base };
+		const loadScope = (scope: "all") => {
+			if (!capturedLoadScope) throw new Error("browser deps were not captured");
+			return capturedLoadScope(scope);
+		};
+		return { ctx: proxy, base, loadScope };
 	}
 
 	it("opens the browser without waiting for idle, then switches", async () => {
@@ -825,6 +839,50 @@ describe("/pi-archive wiring", () => {
 		expect(base.waitForIdle).not.toHaveBeenCalled();
 		expect(base.switchSession).not.toHaveBeenCalled();
 		expect(state.violations).toEqual([]);
+	});
+
+	it("treats the computed default layout as the default dir without usesDefaultSessionDir", async () => {
+		const command = captureCommand();
+		currentDir = projectA;
+		const listAll = vi.spyOn(SessionManager, "listAll").mockResolvedValue([]);
+		try {
+			const order: string[] = [];
+			const state: CtxState = { afterSwitch: false, violations: [] };
+			const { ctx, loadScope } = browserCtx({
+				result: { kind: "close" },
+				order,
+				state,
+			});
+
+			await command.handler("", ctx as never);
+			await loadScope("all");
+
+			expect(listAll).toHaveBeenCalledWith(undefined);
+		} finally {
+			listAll.mockRestore();
+		}
+	});
+
+	it("treats a custom session dir as non-default without usesDefaultSessionDir", async () => {
+		const command = captureCommand();
+		currentDir = join(tmp, "custom-sessions");
+		const listAll = vi.spyOn(SessionManager, "listAll").mockResolvedValue([]);
+		try {
+			const order: string[] = [];
+			const state: CtxState = { afterSwitch: false, violations: [] };
+			const { ctx, loadScope } = browserCtx({
+				result: { kind: "close" },
+				order,
+				state,
+			});
+
+			await command.handler("", ctx as never);
+			await loadScope("all");
+
+			expect(listAll).toHaveBeenCalledWith(currentDir);
+		} finally {
+			listAll.mockRestore();
+		}
 	});
 
 	it("reports a restore failure instead of switching", async () => {

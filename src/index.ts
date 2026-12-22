@@ -231,19 +231,35 @@ export default function extension(pi: ExtensionAPI): void {
 	});
 }
 
+function getDefaultSessionDirPath(agentDir: string, cwd: string): string {
+	const resolvedCwd = resolve(cwd);
+	const safePath = `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+	return resolve(join(agentDir, "sessions", safePath));
+}
+
 /** `/pi-archive`: preload the current scope, then run the picker. */
 async function openBrowser(ctx: ExtensionCommandContext): Promise<void> {
 	const agentDir = getAgentDir();
 	const sessionDir = ctx.sessionManager.getSessionDir();
 	const activeSessionFile = ctx.sessionManager.getSessionFile();
 	const config = readConfig();
+	// ReadonlySessionManager omits usesDefaultSessionDir(), though the runtime
+	// SessionManager provides it.
+	const defaultDirProbe = ctx.sessionManager as typeof ctx.sessionManager & {
+		usesDefaultSessionDir?: () => boolean;
+	};
+	const usesDefaultDir =
+		typeof defaultDirProbe.usesDefaultSessionDir === "function"
+			? defaultDirProbe.usesDefaultSessionDir()
+			: // Mirrors pi 1.11.0 dist/core/session-manager.js getDefaultSessionDirPath.
+				resolve(sessionDir) === getDefaultSessionDirPath(agentDir, ctx.cwd);
 	const actions = makeActions({
 		agentDir,
 		cwd: ctx.cwd,
 		sessionDir,
 		// Same branch as the built-in picker: only the default root recurses
 		// into project dirs, so `listAll` must be called with no argument there.
-		usesDefaultDir: resolve(sessionDir) === resolve(join(agentDir, "sessions")),
+		usesDefaultDir,
 		activeSessionFile,
 		trashCommand: config.trashCommand,
 		listAll: (dir) => SessionManager.listAll(dir),

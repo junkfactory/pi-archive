@@ -55,4 +55,27 @@ describe("modelOptions", () => {
 		]);
 		expect(opts.map((o) => o.value)).toEqual(["off", "p/x"]);
 	});
+
+	it("appends the model label only when present", () => {
+		const opts = modelOptions([
+			{ provider: "p", id: "x", label: "preset" },
+			{ provider: "p", id: "y" },
+		]);
+		expect(opts).toEqual([
+			{ value: "off", label: "off" },
+			{ value: "p/x", label: "p/x — preset" },
+			{ value: "p/y", label: "p/y" },
+		]);
+	});
+
+	it("keeps the lowest-rank label among equal-id entries", () => {
+		const opts = modelOptions([
+			{ provider: "p", id: "x", label: "cache", rank: 2 },
+			{ provider: "p", id: "x", label: "preset", rank: 0 },
+		]);
+		expect(opts).toEqual([
+			{ value: "off", label: "off" },
+			{ value: "p/x", label: "p/x — preset" },
+		]);
+	});
 });

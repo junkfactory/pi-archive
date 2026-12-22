@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.0]
+
+- The model settings list shows each model's `label` when pi provides one, and duplicate `provider/id` entries keep the lowest-rank entry's label.
+- Detect the default session directory via `SessionManager.usesDefaultSessionDir()` (pi 1.11.0) instead of comparing against `agentDir/sessions`.
+- Bump pi dev dependencies to 1.11.0.
+
 ## [Unreleased]
 
 - Trash deletion now resolves its backend best-effort: `trash` first (macOS `/usr/bin/trash`,
